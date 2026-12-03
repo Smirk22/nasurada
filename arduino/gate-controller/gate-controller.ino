@@ -30,7 +30,7 @@
 // sure it matches APP_URL in .env. This is NOT the Arduino's own address.
 const char *SERVER_HOST = "192.168.100.13";
 // Only change this if the Laravel PC's Wi-Fi adapter has a different IP.
-const char *SERVER_HOST_WIFI = "192.168.100.13";
+const char *SERVER_HOST_WIFI = "192.168.100.2";
 const uint16_t SERVER_PORT = 8000;
 const char *SERVER_PATH = "/api/rfid-scan";
 
