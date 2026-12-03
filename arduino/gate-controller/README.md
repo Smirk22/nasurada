@@ -6,10 +6,12 @@ Firmware for the RFID gate: MFRC522 reader + buzzer + A7670C GSM modem + W5500 E
 
 | Device | Address | Where it is set |
 |---|---|---|
-| Laravel PC (this project) | `192.168.100.13:8000` | `SERVER_HOST` in the sketch, `APP_URL` in `.env` |
+| Laravel PC (this project) | `192.168.100.2:8000` | `SERVER_HOST` in the sketch, `APP_URL` in `.env` |
 | Arduino gate controller | `192.168.100.71` | `ethFixedIp` in the sketch |
 
 `SERVER_HOST` is the **Laravel PC**, not the Arduino. The Arduino opens the HTTP connection to Laravel, so Laravel does not need to know the Arduino's IP.
+
+The Laravel PC may also have a second Ethernet address such as `192.168.0.100`. That is a different subnet, so the Arduino cannot use it. Use the address on the same `192.168.100.x` network as the Arduino — in this setup that is the PC's Wi-Fi address, `192.168.100.2`.
 
 If the Laravel PC is moved or gets a new LAN IP, update `SERVER_HOST` (and `SERVER_HOST_WIFI` if its Wi-Fi IP differs) before uploading the sketch.
 
@@ -81,13 +83,13 @@ Notes:
 1. Install Arduino IDE 2.x and the **Arduino UNO R4 Boards** core.
 2. In Library Manager install **Ethernet** (Arduino) and **MFRC522** (Miguel Balboa). No JSON library is required.
 3. Edit the settings at the top of `gate-controller.ino`:
-   - `SERVER_HOST` and `SERVER_PORT` — the Laravel PC, matching `APP_URL` in `.env` (currently `192.168.100.13:8000`).
+   - `SERVER_HOST` and `SERVER_PORT` — the Laravel PC, matching `APP_URL` in `.env` (currently `192.168.100.2:8000`).
    - `SERVER_HOST_WIFI` — the Laravel PC as seen over Wi-Fi; leave the same unless its Wi-Fi adapter has another IP.
    - `WIFI_SSID` / `WIFI_PASS` — a 2.4 GHz network reachable by both the PC and the Arduino.
    - `ethFixedIp` — the Arduino's own address (currently `192.168.100.71`). `ETH_USE_DHCP` is `false`, so this address is always used; set it to `true` if the router should assign one.
    - `GSM_BAUD` — the sketch uses `115200`; change it if your A7670C uses another rate.
-4. On the Windows PC run `ops\allow-lan-access.bat` as administrator so the Arduino can reach port 8000. Confirm `http://192.168.100.13:8000/up` opens from another device on the LAN.
-5. Upload the sketch and open Serial Monitor at 115200. You should see the Ethernet IP, `Laravel server: 192.168.100.13:8000`, and `GSM modem ready` (or a warning when no modem is attached).
+4. On the Windows PC run `ops\allow-lan-access.bat` as administrator so the Arduino can reach port 8000. Confirm `http://192.168.100.2:8000/up` opens from another device on the LAN.
+5. Upload the sketch and open Serial Monitor at 115200. You should see the Ethernet IP, `Laravel server: 192.168.100.2:8000`, and `GSM modem ready` (or a warning when no modem is attached).
 6. Tap a registered card. The Serial Monitor should show `Response: ...` and Laravel should record the entry.
 
 ## Laravel requirements
@@ -103,7 +105,7 @@ Notes:
 | Symptom | Check |
 |---|---|
 | `HTTP: connect failed` | Wrong `SERVER_HOST`, Windows Firewall (`allow-lan-access.bat`), or Laravel not running on port 8000 |
-| `HTTP: no response (timeout)` | Laravel is listening but not answering; check the `php artisan serve` window and `http://192.168.100.13:8000/up` |
+| `HTTP: no response (timeout)` | Laravel is listening but not answering; check the `php artisan serve` window and `http://192.168.100.2:8000/up` |
 | `No Ethernet link` | Cable/link LED, CS/RST wiring, `ethFixedIp`/DHCP conflict |
 | `Wi-Fi not available` | Wrong SSID/password, 5 GHz-only network, or out of range |
 | `GSM modem not responding` | TX/RX crossed correctly, level shifter, external ≥2 A supply, common ground, or change `GSM_BAUD` |
