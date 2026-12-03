@@ -28,7 +28,8 @@
 // ---------------------------------------------------------------------------
 // IP of the PC running Laravel. Check it with "ipconfig" on that PC and make
 // sure it matches APP_URL in .env. This is NOT the Arduino's own address.
-const char *SERVER_HOST = "192.168.100.13";
+// The Laravel PC is on Wi-Fi 192.168.100.2 (same subnet as the Arduino).
+const char *SERVER_HOST = "192.168.100.2";
 // Only change this if the Laravel PC's Wi-Fi adapter has a different IP.
 const char *SERVER_HOST_WIFI = "192.168.100.2";
 const uint16_t SERVER_PORT = 8000;
