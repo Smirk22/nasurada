@@ -47,6 +47,7 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('action', 'time_in')
             ->assertJsonPath('beep', false)
             ->assertJsonPath('sms.phone', '+639171234567')
+            ->assertJsonPath('sms.to', '+639171234567')
             ->assertJsonPath('sms.student_id', $student->id);
 
         $this->assertStringContainsString('Ana', $response->json('sms.message'));

@@ -94,7 +94,7 @@ class UniSmsService
      * Build the SMS payload a gate controller should send through its own GSM
      * modem. No API key is needed because the Arduino does the actual sending.
      *
-     * @return array{student_id: int, phone: string, message: string}|null
+     * @return array{student_id: int, phone: string, to: string, message: string}|null
      */
     public function buildDeviceEntryNotification(Student $student): ?array
     {
@@ -109,6 +109,8 @@ class UniSmsService
         return [
             'student_id' => $student->id,
             'phone' => $recipient,
+            // "to" keeps older gate-controller firmware compatible.
+            'to' => $recipient,
             'message' => sprintf(
                 'Hi %s, your RFID was scanned at %s on %s. Entry granted.',
                 $student->first_name,

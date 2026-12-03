@@ -1,50 +1,82 @@
 /*
- * IETI SEVS gate controller — Arduino UNO R4 WiFi (ETHERNET ONLY)
+ * IETI SEVS gate controller - Arduino UNO R4 WiFi (ETHERNET + Wi-Fi BACKUP)
  *
- * Flow per tap:
- *   1. Read the MFRC522 UID.
- *   2. POST it to Laravel /api/rfid-scan over the W5500.
- *   3. Laravel decides if the card is valid and returns "beep" + optional "sms".
- *   4. Buzzer sounds ONLY when Laravel says beep = true (invalid scan).
- *   5. If an SMS payload is returned, the A7670C modem texts the student.
+ * Per tap: read UID -> POST to Laravel /api/rfid-scan -> beep if Laravel says
+ * beep=true -> send SMS via A7670C if an "sms" object is returned.
  *
- * No ArduinoJson dependency: the small response is parsed with helpers below.
+ * Network: Ethernet (W5500) is used first. If the cable is unplugged, or the
+ * send over Ethernet fails, the sketch sends over Wi-Fi instead. Set
+ * USE_WIFI_BACKUP to false to turn the Wi-Fi backup off.
+ *
+ * Laravel request:
+ *   {"uid":"A1B2C3D4","sms_channel":"gsm","scan_id":"12345-a1b2c3"}
+ *
+ * Expected response, e.g.:
+ *   {"beep":false,"sms":{"phone":"+639171234567","message":"Juan entered at 7:45 AM"}}
+ *
+ * A7670C wiring: modem TX -> UNO pin 0 (RX), modem RX -> UNO pin 1 (TX), common GND.
+ * The sketch folder MUST be named "gate-controller".
  */
 
 #include <SPI.h>
+#include <WiFiS3.h>
 #include <Ethernet.h>
 #include <MFRC522.h>
 
 // ---------------------------------------------------------------------------
-// EDIT THESE TO MATCH YOUR SETUP
+// Network settings
 // ---------------------------------------------------------------------------
 // IP of the PC running Laravel. Check it with "ipconfig" on that PC and make
-// sure it matches APP_URL in .env. Must be reachable from the Arduino.
+// sure it matches APP_URL in .env. This is NOT the Arduino's own address.
 const char *SERVER_HOST = "192.168.100.13";
+// Only change this if the Laravel PC's Wi-Fi adapter has a different IP.
+const char *SERVER_HOST_WIFI = "192.168.100.13";
 const uint16_t SERVER_PORT = 8000;
 const char *SERVER_PATH = "/api/rfid-scan";
 
+// Wi-Fi backup (2.4 GHz networks only)
+constexpr bool USE_WIFI_BACKUP = true;
+const char *WIFI_SSID = "HUAWEI-2.4G-d8UN";
+const char *WIFI_PASS = "ntKmj8Vj";
+constexpr unsigned long WIFI_RETRY_MS = 60000;  // try to reconnect at most once a minute
+
 constexpr unsigned long GSM_BAUD = 115200;
 
+// ---------------------------------------------------------------------------
 // Pins
+// ---------------------------------------------------------------------------
 constexpr uint8_t ETH_CS_PIN = 10;
 constexpr uint8_t ETH_RST_PIN = 8;
 constexpr uint8_t RFID_SS_PIN = 9;
 constexpr uint8_t RFID_RST_PIN = 7;
 constexpr uint8_t BUZZER_PIN = 6;
-// Set to false if your buzzer module triggers on a LOW input.
 constexpr bool BUZZER_ACTIVE_HIGH = true;
 
-// Ethernet identity. DHCP is tried first; this IP is used if DHCP fails.
+// Ethernet identity. This is the Arduino's own LAN address, not the Laravel
+// server. Set ETH_USE_DHCP to true if the router should assign it instead.
+constexpr bool ETH_USE_DHCP = false;
 byte ethMac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
-IPAddress ethFixedIp(192, 168, 100, 177);
+IPAddress ethFixedIp(192, 168, 100, 71);
+IPAddress ethDns(192, 168, 100, 1);
+IPAddress ethGateway(192, 168, 100, 1);
+IPAddress ethSubnet(255, 255, 255, 0);
 
 constexpr unsigned long HTTP_TIMEOUT_MS = 8000;
+constexpr unsigned long SAME_CARD_COOLDOWN_MS = 2000;
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
+EthernetClient ethClient;
+WiFiClient wifiClient;
 
-unsigned long gsmBaud = GSM_BAUD;
+IPAddress serverIpEth;
+IPAddress serverIpWifi;
+bool ethernetReady = false;
+bool wifiTried = false;
+unsigned long lastWifiTryMs = 0;
+
 bool gsmReady = false;
+String lastUid = "";
+unsigned long lastScanMs = 0;
 
 // ---------------------------------------------------------------------------
 // Logging
@@ -78,31 +110,16 @@ bool jsonBool(const String &json, const char *key, bool &out)
 {
   const String needle = String("\"") + key + "\"";
   int pos = json.indexOf(needle);
-
-  if (pos < 0) {
-    return false;
-  }
+  if (pos < 0) return false;
 
   pos = json.indexOf(':', pos + needle.length());
-  if (pos < 0) {
-    return false;
-  }
+  if (pos < 0) return false;
 
   pos++;
-  while (pos < json.length() && json[pos] == ' ') {
-    pos++;
-  }
+  while (pos < (int)json.length() && json[pos] == ' ') pos++;
 
-  if (json.substring(pos, pos + 4) == "true") {
-    out = true;
-    return true;
-  }
-
-  if (json.substring(pos, pos + 5) == "false") {
-    out = false;
-    return true;
-  }
-
+  if (json.substring(pos, pos + 4) == "true") { out = true; return true; }
+  if (json.substring(pos, pos + 5) == "false") { out = false; return true; }
   return false;
 }
 
@@ -110,38 +127,26 @@ bool jsonString(const String &json, const char *key, String &out)
 {
   const String needle = String("\"") + key + "\"";
   int pos = json.indexOf(needle);
-
-  if (pos < 0) {
-    return false;
-  }
+  if (pos < 0) return false;
 
   pos = json.indexOf(':', pos + needle.length());
-  if (pos < 0) {
-    return false;
-  }
+  if (pos < 0) return false;
 
   pos++;
-  while (pos < json.length() && json[pos] == ' ') {
-    pos++;
-  }
+  while (pos < (int)json.length() && json[pos] == ' ') pos++;
 
-  if (pos >= json.length() || json[pos] != '"') {
-    return false;
-  }
+  if (pos >= (int)json.length() || json[pos] != '"') return false;
 
   pos++;
   out = "";
 
-  while (pos < json.length()) {
+  while (pos < (int)json.length()) {
     char c = json[pos++];
 
-    if (c == '"') {
-      return true;
-    }
+    if (c == '"') return true;
 
-    if (c == '\\' && pos < json.length()) {
+    if (c == '\\' && pos < (int)json.length()) {
       const char escaped = json[pos++];
-
       switch (escaped) {
         case 'n': c = '\n'; break;
         case 'r': c = '\r'; break;
@@ -151,10 +156,8 @@ bool jsonString(const String &json, const char *key, String &out)
         default: c = escaped; break;
       }
     }
-
     out += c;
   }
-
   return false;
 }
 
@@ -162,26 +165,19 @@ bool jsonObjectExists(const String &json, const char *key)
 {
   const String needle = String("\"") + key + "\"";
   int pos = json.indexOf(needle);
-
-  if (pos < 0) {
-    return false;
-  }
+  if (pos < 0) return false;
 
   pos = json.indexOf(':', pos + needle.length());
-  if (pos < 0) {
-    return false;
-  }
+  if (pos < 0) return false;
 
   pos++;
-  while (pos < json.length() && json[pos] == ' ') {
-    pos++;
-  }
+  while (pos < (int)json.length() && json[pos] == ' ') pos++;
 
-  return pos < json.length() && json[pos] == '{';
+  return pos < (int)json.length() && json[pos] == '{';
 }
 
 // ---------------------------------------------------------------------------
-// Buzzer — only called for scans Laravel marked invalid
+// Buzzer
 // ---------------------------------------------------------------------------
 void setBuzzer(bool on)
 {
@@ -199,396 +195,342 @@ void beepInvalidScan()
 }
 
 // ---------------------------------------------------------------------------
-// Ethernet / HTTP
+// Ethernet
 // ---------------------------------------------------------------------------
-bool ethernetLinkUp()
+void startEthernet()
 {
-  return Ethernet.hardwareStatus() != EthernetNoHardware
-         && Ethernet.linkStatus() == LinkON;
+  // Hardware reset the W5500
+  pinMode(ETH_RST_PIN, OUTPUT);
+  digitalWrite(ETH_RST_PIN, LOW);
+  delay(50);
+  digitalWrite(ETH_RST_PIN, HIGH);
+  delay(300);
+
+  Ethernet.init(ETH_CS_PIN);
+
+  if (ETH_USE_DHCP) {
+    logStep("Starting Ethernet (DHCP)...");
+    if (Ethernet.begin(ethMac, 5000) == 0) {
+      logStep("DHCP failed, using fixed IP");
+      Ethernet.begin(ethMac, ethFixedIp, ethDns, ethGateway, ethSubnet);
+    }
+  } else {
+    logStep("Starting Ethernet (fixed IP)...");
+    Ethernet.begin(ethMac, ethFixedIp, ethDns, ethGateway, ethSubnet);
+  }
+  delay(1000);
+
+  if (Ethernet.hardwareStatus() == EthernetNoHardware) {
+    logStep("ERROR: W5500 not detected - check wiring/CS pin");
+    ethernetReady = false;
+  } else {
+    ethernetReady = true;
+  }
+  if (Ethernet.linkStatus() == LinkOFF) {
+    logStep("WARNING: Ethernet cable not connected");
+  }
+
+  logValue("Arduino IP: ", Ethernet.localIP().toString());
 }
 
-// Quick TCP check at boot. A failure here means firewall / wrong IP / Laravel down.
-bool laravelPortReachable()
+// True when the W5500 was found and a cable is plugged in
+bool ethernetUsable()
 {
-  EthernetClient client;
-  setSpiChipSelectsIdle();
-
-  const bool ok = client.connect(SERVER_HOST, SERVER_PORT);
-  client.stop();
-  setSpiChipSelectsIdle();
-
-  return ok;
+  return ethernetReady && Ethernet.linkStatus() != LinkOFF;
 }
 
-bool postScan(const String &body, String &responseBody, int &httpStatus)
+// ---------------------------------------------------------------------------
+// Wi-Fi backup
+// ---------------------------------------------------------------------------
+bool wifiUp()
 {
-  EthernetClient client;
-  setSpiChipSelectsIdle();
+  return USE_WIFI_BACKUP && WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0);
+}
 
-  if (!client.connect(SERVER_HOST, SERVER_PORT)) {
-    client.stop();
-    logValue("[HTTP] Cannot connect to", String(SERVER_HOST) + ":" + String(SERVER_PORT));
-    logStep("[HTTP] Check SERVER_HOST, Windows Firewall, and that Laravel is running.");
+bool connectWifi()
+{
+  if (!USE_WIFI_BACKUP) return false;
+
+  logValue("Connecting to Wi-Fi: ", WIFI_SSID);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+
+  const unsigned long start = millis();
+  while (!wifiUp() && millis() - start < 8000) {
+    delay(250);
+  }
+
+  if (wifiUp()) {
+    logValue("Wi-Fi IP: ", WiFi.localIP().toString());
+    return true;
+  }
+
+  logStep("Wi-Fi not available");
+  return false;
+}
+
+// Connects when needed, but never retries more than once per WIFI_RETRY_MS
+bool ensureWifi()
+{
+  if (!USE_WIFI_BACKUP) return false;
+  if (wifiUp()) return true;
+
+  if (wifiTried && millis() - lastWifiTryMs < WIFI_RETRY_MS) {
+    return false;
+  }
+  wifiTried = true;
+  lastWifiTryMs = millis();
+  return connectWifi();
+}
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+// POSTs the payload over the given connection (Ethernet or Wi-Fi).
+// Returns true and fills body with the JSON response.
+bool postVia(Client &c, const IPAddress &ip, const char *hostHeader, const String &payload, String &body)
+{
+  body = "";
+
+  if (!c.connect(ip, SERVER_PORT)) {
+    logStep("HTTP: connect failed");
     return false;
   }
 
-  client.print(F("POST "));
-  client.print(SERVER_PATH);
-  client.println(F(" HTTP/1.1"));
-  client.print(F("Host: "));
-  client.print(SERVER_HOST);
-  client.print(':');
-  client.println(SERVER_PORT);
-  client.println(F("Content-Type: application/json"));
-  client.println(F("Connection: close"));
-  client.print(F("Content-Length: "));
-  client.println(body.length());
-  client.println();
-  client.print(body);
+  c.print(String("POST ") + SERVER_PATH + " HTTP/1.1\r\n");
+  c.print(String("Host: ") + hostHeader + ":" + SERVER_PORT + "\r\n");
+  c.print("Content-Type: application/json\r\n");
+  c.print("Accept: application/json\r\n");
+  c.print(String("Content-Length: ") + payload.length() + "\r\n");
+  c.print("Connection: close\r\n\r\n");
+  c.print(payload);
 
-  String raw;
-  raw.reserve(1024);
+  String raw = "";
   const unsigned long start = millis();
 
-  while (millis() - start < HTTP_TIMEOUT_MS) {
-    while (client.available() > 0) {
-      raw += static_cast<char>(client.read());
-
-      if (raw.length() >= 4096) {
-        break;
-      }
+  while ((c.connected() || c.available()) && millis() - start < HTTP_TIMEOUT_MS) {
+    while (c.available()) {
+      raw += (char)c.read();
+      if (raw.length() > 1500) break;  // protect RAM
     }
-
-    const int headerEnd = raw.indexOf("\r\n\r\n");
-    if (headerEnd >= 0) {
-      const int lengthPos = raw.indexOf("Content-Length:");
-      const int lineEnd = lengthPos >= 0 ? raw.indexOf("\r\n", lengthPos) : -1;
-      if (lineEnd > lengthPos) {
-        const int contentLength = raw.substring(lengthPos + 15, lineEnd).toInt();
-        if (contentLength > 0 && raw.length() >= headerEnd + 4 + contentLength) {
-          break;
-        }
-      }
-    }
-
-    if (!client.connected() && client.available() == 0) {
-      break;
-    }
-
-    delay(2);
+    if (raw.length() > 1500) break;
   }
-
-  client.stop();
-  setSpiChipSelectsIdle();
+  c.stop();
 
   if (raw.length() == 0) {
-    logValue("[HTTP] Connected but no reply within", String(HTTP_TIMEOUT_MS) + " ms");
+    logStep("HTTP: no response (timeout)");
     return false;
   }
 
-  const int firstSpace = raw.indexOf(' ');
-  if (firstSpace < 0) {
-    logValue("[HTTP] Unexpected reply:", raw.substring(0, 80));
+  // Works with both Content-Length and chunked replies: take outermost {...}
+  const int first = raw.indexOf('{');
+  const int last = raw.lastIndexOf('}');
+  if (first < 0 || last <= first) {
+    logValue("HTTP: no JSON in response: ", raw.substring(0, 80));
     return false;
   }
 
-  httpStatus = raw.substring(firstSpace + 1).toInt();
-  if (httpStatus <= 0) {
-    logValue("[HTTP] Could not read status from:", raw.substring(0, 80));
-    return false;
-  }
-
-  const int bodyStart = raw.indexOf("\r\n\r\n");
-  responseBody = bodyStart >= 0 ? raw.substring(bodyStart + 4) : raw;
-  logValue("[HTTP] Response:", String(httpStatus) + " (" + String(responseBody.length()) + " bytes)");
-
+  body = raw.substring(first, last + 1);
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// A7670C GSM modem (Serial1 on pins D0/D1)
-// ---------------------------------------------------------------------------
-void gsmDrain()
+// Ethernet first, Wi-Fi as the backup. Returns true when Laravel answered.
+bool postScan(const String &uid, String &body)
 {
-  const unsigned long start = millis();
-  while (Serial1.available() > 0 && millis() - start < 30) {
-    Serial1.read();
-    delay(1);
-  }
-}
+  body = "";
 
-bool gsmWaitFor(const char *expected, unsigned long timeout, String *reply = nullptr)
-{
-  String buffer;
-  buffer.reserve(256);
-  const unsigned long start = millis();
+  // scan_id makes a retry idempotent, so one tap cannot toggle time-in/time-out
+  // twice. sms_channel=gsm tells Laravel to return the SMS text for the A7670C
+  // instead of calling its own UniSMS API.
+  const String scanId = String(millis()) + "-" + String(random(0, 0xFFFFFF), HEX);
+  const String payload = String("{\"uid\":\"") + uid
+                         + "\",\"sms_channel\":\"gsm\",\"scan_id\":\"" + scanId + "\"}";
 
-  while (millis() - start < timeout) {
-    while (Serial1.available() > 0) {
-      buffer += static_cast<char>(Serial1.read());
-    }
-
-    if (expected != nullptr && buffer.indexOf(expected) >= 0) {
-      if (reply != nullptr) {
-        *reply = buffer;
-      }
+  if (ethernetUsable()) {
+    Ethernet.maintain();
+    logStep("Sending via Ethernet...");
+    if (postVia(ethClient, serverIpEth, SERVER_HOST, payload, body)) {
       return true;
     }
-
-    if (buffer.indexOf("ERROR") >= 0) {
-      if (reply != nullptr) {
-        *reply = buffer;
-      }
-      return false;
-    }
-
-    delay(10);
+    logStep("Ethernet send failed");
+  } else {
+    logStep("No Ethernet link");
   }
 
-  if (reply != nullptr) {
-    *reply = buffer;
+  if (ensureWifi()) {
+    logStep("Sending via Wi-Fi...");
+    if (postVia(wifiClient, serverIpWifi, SERVER_HOST_WIFI, payload, body)) {
+      return true;
+    }
+    logStep("Wi-Fi send failed");
   }
 
   return false;
 }
 
-bool gsmCommand(const char *command, const char *expected, unsigned long timeout, String *reply = nullptr)
+// ---------------------------------------------------------------------------
+// GSM (A7670C on hardware Serial1 = pins 0/1)
+// ---------------------------------------------------------------------------
+bool gsmWaitFor(const char *token, unsigned long timeoutMs)
 {
-  gsmDrain();
-  Serial1.println(command);
-  return gsmWaitFor(expected, timeout, reply);
+  String buf = "";
+  const unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    while (Serial1.available()) {
+      buf += (char)Serial1.read();
+      if (buf.indexOf(token) >= 0) return true;
+      if (buf.length() > 200) buf.remove(0, 100);
+    }
+  }
+  return false;
 }
 
-void gsmInit()
+bool gsmCommand(const char *cmd, const char *expect, unsigned long timeoutMs)
 {
-  // Try the configured baud first, then the usual A7670C/SIMCom rates.
-  const unsigned long rates[] = { GSM_BAUD, 115200, 9600, 57600, 38400, 19200, 4800 };
-
-  bool answered = false;
-  for (const unsigned long rate : rates) {
-    Serial1.begin(rate);
-    delay(100);
-    gsmDrain();
-
-    if (gsmCommand("AT", "OK", 1500)) {
-      gsmBaud = rate;
-      answered = true;
-      break;
-    }
-  }
-
-  if (!answered) {
-    logStep("[GSM] Modem did not answer AT. Check baud/wiring/power.");
-    return;
-  }
-
-  logValue("[GSM] AT OK at baud", String(gsmBaud));
-  gsmCommand("ATE0", "OK", 2000);
-  gsmCommand("AT+CMGF=1", "OK", 2000);                 // SMS text mode
-  gsmCommand("AT+CSCS=\"GSM\"", "OK", 2000);           // GSM 7-bit charset
-
-  bool simReady = false;
-  for (int attempt = 0; attempt < 10; attempt++) {
-    String reply;
-    if (gsmCommand("AT+CPIN?", "READY", 2000, &reply)) {
-      simReady = true;
-      break;
-    }
-    delay(1000);
-  }
-
-  if (!simReady) {
-    logStep("[GSM] SIM not ready; SMS will be skipped.");
-    return;
-  }
-
-  for (int attempt = 0; attempt < 20; attempt++) {
-    String reply;
-    if (gsmCommand("AT+CEREG?", "OK", 2000, &reply)
-        && (reply.indexOf(",1") >= 0 || reply.indexOf(",5") >= 0)) {
-      gsmReady = true;
-      logStep("[GSM] Registered on the network; SMS ready.");
-      return;
-    }
-    delay(1000);
-  }
-
-  logStep("[GSM] Not registered on the network yet; SMS will be skipped.");
+  while (Serial1.available()) Serial1.read();
+  Serial1.println(cmd);
+  return gsmWaitFor(expect, timeoutMs);
 }
 
-bool gsmSendSms(const String &phone, const String &message)
+void startGsm()
+{
+  Serial1.begin(GSM_BAUD);
+  delay(500);
+
+  for (int i = 0; i < 5 && !gsmReady; i++) {
+    gsmReady = gsmCommand("AT", "OK", 1000);
+  }
+
+  if (gsmReady) {
+    gsmCommand("ATE0", "OK", 1000);
+    gsmCommand("AT+CMGF=1", "OK", 1000);  // text mode
+    logStep("GSM modem ready");
+  } else {
+    logStep("WARNING: GSM modem not responding (SMS disabled)");
+  }
+}
+
+bool sendSms(const String &number, const String &message)
 {
   if (!gsmReady) {
-    logStep("[GSM] Skipping SMS: modem/network not ready.");
+    logStep("SMS skipped: modem not ready");
     return false;
   }
 
-  const String command = String("AT+CMGS=\"") + phone + "\"";
-  if (!gsmCommand(command.c_str(), ">", 5000)) {
-    logStep("[GSM] Could not start SMS (no '>' prompt).");
+  while (Serial1.available()) Serial1.read();
+  Serial1.print("AT+CMGS=\"");
+  Serial1.print(number);
+  Serial1.println("\"");
+
+  if (!gsmWaitFor(">", 5000)) {
+    logStep("SMS: no prompt");
     return false;
   }
 
   Serial1.print(message);
-  Serial1.write(static_cast<uint8_t>(0x1A)); // Ctrl+Z sends the message
+  Serial1.write(26);  // Ctrl+Z
 
-  String reply;
-  if (!gsmWaitFor("+CMGS:", 25000, &reply)) {
-    logValue("[GSM] SMS failed:", reply);
-    return false;
-  }
-
-  logValue("[GSM] SMS sent to", phone);
-  return true;
+  const bool ok = gsmWaitFor("+CMGS:", 30000);
+  logStep(ok ? "SMS sent" : "SMS failed");
+  return ok;
 }
 
 // ---------------------------------------------------------------------------
-// Scan handling
-// ---------------------------------------------------------------------------
-String buildUid(const MFRC522::Uid &uid)
-{
-  String result;
-  result.reserve(uid.size * 2);
-
-  for (byte i = 0; i < uid.size; i++) {
-    if (uid.uidByte[i] < 0x10) {
-      result += '0';
-    }
-    result += String(uid.uidByte[i], HEX);
-  }
-
-  result.toUpperCase();
-  return result;
-}
-
-void processScan(const String &uid)
-{
-  logValue("[SCAN] UID:", uid);
-
-  // scan_id makes a retry of a dropped request idempotent.
-  // sms_channel=gsm tells Laravel to return the SMS text instead of calling
-  // its own UniSMS API, so the physical modem is the one that sends it.
-  const String scanId = String(millis()) + "-" + String(random(0, 0xFFFFFF), HEX);
-  const String body = String("{\"uid\":\"") + uid
-                      + "\",\"sms_channel\":\"gsm\",\"scan_id\":\"" + scanId + "\"}";
-
-  if (!ethernetLinkUp()) {
-    logStep("[NET] Ethernet link is down; scan not sent.");
-    return;
-  }
-
-  String responseBody;
-  int httpStatus = 0;
-
-  if (!postScan(body, responseBody, httpStatus)) {
-    // A network failure is not an invalid card — stay silent as requested.
-    logStep("[SCAN] No Laravel response; buzzer stays silent.");
-    return;
-  }
-
-  String status;
-  jsonString(responseBody, "status", status);
-  logValue("[SCAN] Laravel status:", status + " (HTTP " + String(httpStatus) + ")");
-
-  bool beep = false;
-  if (!jsonBool(responseBody, "beep", beep)) {
-    // Backwards compatibility with an older Laravel build: only beep on 4xx.
-    beep = httpStatus >= 400 && httpStatus < 500;
-  }
-
-  if (beep) {
-    String message;
-    if (jsonString(responseBody, "message", message)) {
-      logValue("[SCAN] Rejected:", message);
-    }
-    beepInvalidScan();
-  } else {
-    String student;
-    if (jsonString(responseBody, "student", student)) {
-      logValue("[SCAN] Accepted:", student);
-    }
-  }
-
-  // Laravel only includes "sms" for a valid time-in with sms_channel=gsm.
-  if (jsonObjectExists(responseBody, "sms")) {
-    String phone;
-    String message;
-    if (jsonString(responseBody, "phone", phone) && jsonString(responseBody, "message", message)) {
-      gsmSendSms(phone, message);
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Setup / loop
+// Arduino entry points
 // ---------------------------------------------------------------------------
 void setup()
 {
   Serial.begin(115200);
-  while (!Serial && millis() < 3000) {
-    // Wait briefly for the USB monitor; do not block a headless gate forever.
-  }
+  const unsigned long t = millis();
+  while (!Serial && millis() - t < 3000) {}
+
+  randomSeed(micros());
+
+  logStep("IETI SEVS gate controller booting");
+
+  setSpiChipSelectsIdle();
 
   pinMode(BUZZER_PIN, OUTPUT);
   setBuzzer(false);
-  pinMode(ETH_RST_PIN, OUTPUT);
-  digitalWrite(ETH_RST_PIN, HIGH);
 
-  logStep("[BOOT] Starting setup (Ethernet only)...");
+  if (!serverIpEth.fromString(SERVER_HOST)) {
+    logStep("ERROR: SERVER_HOST is not a valid IP address");
+  }
+  if (!serverIpWifi.fromString(SERVER_HOST_WIFI)) {
+    logStep("ERROR: SERVER_HOST_WIFI is not a valid IP address");
+  }
+
   SPI.begin();
+  startEthernet();
   setSpiChipSelectsIdle();
 
-  logStep("[INIT] RC522...");
   rfid.PCD_Init();
   delay(50);
-  const byte version = rfid.PCD_ReadRegister(rfid.VersionReg);
-  Serial.print(F("Reader version: 0x"));
-  Serial.println(version, HEX);
-  Serial.flush();
+  logStep("RFID reader ready");
 
-  logStep("[INIT] W5500...");
-  Ethernet.init(ETH_CS_PIN);
-  if (Ethernet.begin(ethMac) == 0) {
-    logStep("[INIT] DHCP failed; using fixed Ethernet IP");
-    Ethernet.begin(ethMac, ethFixedIp);
-  }
-  delay(100);
-
-  if (Ethernet.hardwareStatus() != EthernetNoHardware) {
-    logValue("[INIT] Ethernet IP:", Ethernet.localIP().toString());
-    logStep(Ethernet.linkStatus() == LinkON ? "[INIT] Ethernet cable connected."
-                                            : "[INIT] Ethernet cable not connected.");
-  } else {
-    logStep("[INIT] No W5500 found. Check CS/RST wiring and SPI pins.");
+  // Wi-Fi at start-up only when there is no wired link
+  if (USE_WIFI_BACKUP && !ethernetUsable()) {
+    wifiTried = true;
+    lastWifiTryMs = millis();
+    connectWifi();
   }
 
-  setSpiChipSelectsIdle();
+  startGsm();
 
-  if (laravelPortReachable()) {
-    logStep("[NET] Laravel port is reachable.");
-  } else {
-    logValue("[NET] Laravel port NOT reachable at", String(SERVER_HOST) + ":" + String(SERVER_PORT));
-    logStep("[NET] Fix SERVER_HOST, run ops\\allow-lan-access.bat, or start Laravel.");
-  }
-
-  gsmInit();
-  setSpiChipSelectsIdle();
-
-  logStep("[INIT] Done. Waiting for RFID taps...");
+  logValue("Laravel server: ", String(SERVER_HOST) + ":" + SERVER_PORT);
+  logStep("Ready - tap a card");
 }
 
 void loop()
 {
   setSpiChipSelectsIdle();
 
-  if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
-    const String uid = buildUid(rfid.uid);
-    processScan(uid);
-
-    rfid.PICC_HaltA();
-    rfid.PCD_StopCrypto1();
-    setSpiChipSelectsIdle();
+  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) {
+    return;
   }
 
-  delay(100);
+  String uid = "";
+  for (byte i = 0; i < rfid.uid.size; i++) {
+    if (rfid.uid.uidByte[i] < 0x10) uid += "0";
+    uid += String(rfid.uid.uidByte[i], HEX);
+  }
+  uid.toUpperCase();
+
+  rfid.PICC_HaltA();
+  rfid.PCD_StopCrypto1();
+
+  // Ignore the same card being read repeatedly while held on the reader
+  if (uid == lastUid && millis() - lastScanMs < SAME_CARD_COOLDOWN_MS) {
+    return;
+  }
+  lastUid = uid;
+  lastScanMs = millis();
+
+  logValue("Card UID: ", uid);
+
+  String body;
+  if (!postScan(uid, body)) {
+    beepInvalidScan();  // server unreachable: signal a problem
+    return;
+  }
+
+  logValue("Response: ", body);
+
+  bool beep = false;
+  jsonBool(body, "beep", beep);
+  if (beep) {
+    beepInvalidScan();
+  }
+
+  if (jsonObjectExists(body, "sms")) {
+    String to, message;
+
+    // Laravel sends "phone"; accept "to" too so older/newer payloads both work.
+    const bool hasNumber = jsonString(body, "phone", to) || jsonString(body, "to", to);
+
+    if (hasNumber && jsonString(body, "message", message)) {
+      sendSms(to, message);
+    } else {
+      logStep("SMS object missing number or message");
+    }
+  }
 }
