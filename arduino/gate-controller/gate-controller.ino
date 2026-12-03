@@ -1,9 +1,9 @@
 /*
- * IETI SEVS gate controller — Arduino UNO R4 WiFi
+ * IETI SEVS gate controller — Arduino UNO R4 WiFi (ETHERNET ONLY)
  *
  * Flow per tap:
  *   1. Read the MFRC522 UID.
- *   2. POST it to Laravel /api/rfid-scan (Wi-Fi first, W5500 Ethernet fallback).
+ *   2. POST it to Laravel /api/rfid-scan over the W5500.
  *   3. Laravel decides if the card is valid and returns "beep" + optional "sms".
  *   4. Buzzer sounds ONLY when Laravel says beep = true (invalid scan).
  *   5. If an SMS payload is returned, the A7670C modem texts the student.
@@ -14,15 +14,12 @@
 #include <SPI.h>
 #include <Ethernet.h>
 #include <MFRC522.h>
-#include <WiFiS3.h>
 
 // ---------------------------------------------------------------------------
 // EDIT THESE TO MATCH YOUR SETUP
 // ---------------------------------------------------------------------------
-const char *WIFI_SSID = "YOUR_WIFI_SSID";
-const char *WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-
-// Hostname or IP of the PC running Laravel (same as APP_URL in .env).
+// IP of the PC running Laravel. Check it with "ipconfig" on that PC and make
+// sure it matches APP_URL in .env. Must be reachable from the Arduino.
 const char *SERVER_HOST = "192.168.100.13";
 const uint16_t SERVER_PORT = 8000;
 const char *SERVER_PATH = "/api/rfid-scan";
@@ -38,18 +35,15 @@ constexpr uint8_t BUZZER_PIN = 6;
 // Set to false if your buzzer module triggers on a LOW input.
 constexpr bool BUZZER_ACTIVE_HIGH = true;
 
-// Ethernet fallback identity (use a free IP on your LAN)
+// Ethernet identity. DHCP is tried first; this IP is used if DHCP fails.
 byte ethMac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 IPAddress ethFixedIp(192, 168, 100, 177);
 
-constexpr unsigned long WIFI_RETRY_MS = 30000;
 constexpr unsigned long HTTP_TIMEOUT_MS = 8000;
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
 
-enum class NetMode { None, Wifi, Ethernet };
-
-unsigned long wifiRetryAt = 0;
+unsigned long gsmBaud = GSM_BAUD;
 bool gsmReady = false;
 
 // ---------------------------------------------------------------------------
@@ -205,104 +199,60 @@ void beepInvalidScan()
 }
 
 // ---------------------------------------------------------------------------
-// Network: Wi-Fi first, W5500 Ethernet as the fallback
+// Ethernet / HTTP
 // ---------------------------------------------------------------------------
-bool ensureWifi()
+bool ethernetLinkUp()
 {
-  if (WiFi.status() == WL_CONNECTED) {
-    return true;
-  }
-
-  if (millis() < wifiRetryAt) {
-    return false;
-  }
-
-  logStep("[NET] Connecting to Wi-Fi...");
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-  const unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
-    delay(250);
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    logValue("[NET] Wi-Fi connected:", WiFi.localIP().toString());
-    wifiRetryAt = 0;
-    return true;
-  }
-
-  logStep("[NET] Wi-Fi unavailable; will retry later.");
-  wifiRetryAt = millis() + WIFI_RETRY_MS;
-  return false;
+  return Ethernet.hardwareStatus() != EthernetNoHardware
+         && Ethernet.linkStatus() == LinkON;
 }
 
-bool ensureEthernet()
+// Quick TCP check at boot. A failure here means firewall / wrong IP / Laravel down.
+bool laravelPortReachable()
 {
-  if (Ethernet.hardwareStatus() == EthernetNoHardware) {
-    return false;
-  }
-
-  if (Ethernet.linkStatus() == LinkOFF) {
-    return false;
-  }
-
-  return true;
-}
-
-bool ensureNetwork(NetMode &mode)
-{
-  if (ensureWifi()) {
-    mode = NetMode::Wifi;
-    return true;
-  }
-
-  if (ensureEthernet()) {
-    mode = NetMode::Ethernet;
-    return true;
-  }
-
-  mode = NetMode::None;
-  return false;
-}
-
-// ---------------------------------------------------------------------------
-// HTTP POST through either WiFiClient or EthernetClient (both are Client)
-// ---------------------------------------------------------------------------
-bool postScan(NetMode mode, const String &body, String &responseBody, int &httpStatus)
-{
-  WiFiClient wifiClient;
-  EthernetClient ethClient;
-  Client *client = (mode == NetMode::Wifi) ? static_cast<Client *>(&wifiClient)
-                                          : static_cast<Client *>(&ethClient);
-
+  EthernetClient client;
   setSpiChipSelectsIdle();
 
-  if (!client->connect(SERVER_HOST, SERVER_PORT)) {
-    client->stop();
+  const bool ok = client.connect(SERVER_HOST, SERVER_PORT);
+  client.stop();
+  setSpiChipSelectsIdle();
+
+  return ok;
+}
+
+bool postScan(const String &body, String &responseBody, int &httpStatus)
+{
+  EthernetClient client;
+  setSpiChipSelectsIdle();
+
+  if (!client.connect(SERVER_HOST, SERVER_PORT)) {
+    client.stop();
+    logValue("[HTTP] Cannot connect to", String(SERVER_HOST) + ":" + String(SERVER_PORT));
+    logStep("[HTTP] Check SERVER_HOST, Windows Firewall, and that Laravel is running.");
     return false;
   }
 
-  client->print(F("POST "));
-  client->print(SERVER_PATH);
-  client->println(F(" HTTP/1.1"));
-  client->print(F("Host: "));
-  client->print(SERVER_HOST);
-  client->print(':');
-  client->println(SERVER_PORT);
-  client->println(F("Content-Type: application/json"));
-  client->println(F("Connection: close"));
-  client->print(F("Content-Length: "));
-  client->println(body.length());
-  client->println();
-  client->print(body);
+  client.print(F("POST "));
+  client.print(SERVER_PATH);
+  client.println(F(" HTTP/1.1"));
+  client.print(F("Host: "));
+  client.print(SERVER_HOST);
+  client.print(':');
+  client.println(SERVER_PORT);
+  client.println(F("Content-Type: application/json"));
+  client.println(F("Connection: close"));
+  client.print(F("Content-Length: "));
+  client.println(body.length());
+  client.println();
+  client.print(body);
 
   String raw;
   raw.reserve(1024);
   const unsigned long start = millis();
 
   while (millis() - start < HTTP_TIMEOUT_MS) {
-    while (client->available() > 0) {
-      raw += static_cast<char>(client->read());
+    while (client.available() > 0) {
+      raw += static_cast<char>(client.read());
 
       if (raw.length() >= 4096) {
         break;
@@ -321,60 +271,38 @@ bool postScan(NetMode mode, const String &body, String &responseBody, int &httpS
       }
     }
 
-    if (!client->connected() && client->available() == 0) {
+    if (!client.connected() && client.available() == 0) {
       break;
     }
 
     delay(2);
   }
 
-  client->stop();
+  client.stop();
   setSpiChipSelectsIdle();
 
   if (raw.length() == 0) {
+    logValue("[HTTP] Connected but no reply within", String(HTTP_TIMEOUT_MS) + " ms");
     return false;
   }
 
   const int firstSpace = raw.indexOf(' ');
   if (firstSpace < 0) {
+    logValue("[HTTP] Unexpected reply:", raw.substring(0, 80));
     return false;
   }
 
   httpStatus = raw.substring(firstSpace + 1).toInt();
   if (httpStatus <= 0) {
+    logValue("[HTTP] Could not read status from:", raw.substring(0, 80));
     return false;
   }
 
   const int bodyStart = raw.indexOf("\r\n\r\n");
   responseBody = bodyStart >= 0 ? raw.substring(bodyStart + 4) : raw;
+  logValue("[HTTP] Response:", String(httpStatus) + " (" + String(responseBody.length()) + " bytes)");
 
   return true;
-}
-
-// POST once, retrying over Ethernet if Wi-Fi fails mid-request.
-bool postScanWithFallback(const String &body, String &responseBody, int &httpStatus)
-{
-  NetMode mode = NetMode::None;
-
-  if (!ensureNetwork(mode)) {
-    logStep("[NET] No Wi-Fi or Ethernet link; scan not sent.");
-    return false;
-  }
-
-  logStep(mode == NetMode::Wifi ? "[NET] Posting scan over Wi-Fi..." : "[NET] Posting scan over Ethernet...");
-
-  if (postScan(mode, body, responseBody, httpStatus)) {
-    return true;
-  }
-
-  if (mode != NetMode::Wifi || !ensureEthernet()) {
-    return false;
-  }
-
-  logStep("[NET] Wi-Fi request failed; retrying over Ethernet...");
-  wifiRetryAt = millis() + WIFI_RETRY_MS;
-
-  return postScan(NetMode::Ethernet, body, responseBody, httpStatus);
 }
 
 // ---------------------------------------------------------------------------
@@ -433,13 +361,28 @@ bool gsmCommand(const char *command, const char *expected, unsigned long timeout
 
 void gsmInit()
 {
-  Serial1.begin(GSM_BAUD);
+  // Try the configured baud first, then the usual A7670C/SIMCom rates.
+  const unsigned long rates[] = { GSM_BAUD, 115200, 9600, 57600, 38400, 19200, 4800 };
 
-  if (!gsmCommand("AT", "OK", 3000)) {
+  bool answered = false;
+  for (const unsigned long rate : rates) {
+    Serial1.begin(rate);
+    delay(100);
+    gsmDrain();
+
+    if (gsmCommand("AT", "OK", 1500)) {
+      gsmBaud = rate;
+      answered = true;
+      break;
+    }
+  }
+
+  if (!answered) {
     logStep("[GSM] Modem did not answer AT. Check baud/wiring/power.");
     return;
   }
 
+  logValue("[GSM] AT OK at baud", String(gsmBaud));
   gsmCommand("ATE0", "OK", 2000);
   gsmCommand("AT+CMGF=1", "OK", 2000);                 // SMS text mode
   gsmCommand("AT+CSCS=\"GSM\"", "OK", 2000);           // GSM 7-bit charset
@@ -522,17 +465,22 @@ void processScan(const String &uid)
 {
   logValue("[SCAN] UID:", uid);
 
-  // scan_id makes an Ethernet retry of a dropped Wi-Fi request idempotent.
+  // scan_id makes a retry of a dropped request idempotent.
   // sms_channel=gsm tells Laravel to return the SMS text instead of calling
   // its own UniSMS API, so the physical modem is the one that sends it.
   const String scanId = String(millis()) + "-" + String(random(0, 0xFFFFFF), HEX);
   const String body = String("{\"uid\":\"") + uid
                       + "\",\"sms_channel\":\"gsm\",\"scan_id\":\"" + scanId + "\"}";
 
+  if (!ethernetLinkUp()) {
+    logStep("[NET] Ethernet link is down; scan not sent.");
+    return;
+  }
+
   String responseBody;
   int httpStatus = 0;
 
-  if (!postScanWithFallback(body, responseBody, httpStatus)) {
+  if (!postScan(body, responseBody, httpStatus)) {
     // A network failure is not an invalid card — stay silent as requested.
     logStep("[SCAN] No Laravel response; buzzer stays silent.");
     return;
@@ -586,7 +534,7 @@ void setup()
   pinMode(ETH_RST_PIN, OUTPUT);
   digitalWrite(ETH_RST_PIN, HIGH);
 
-  logStep("[BOOT] Starting setup...");
+  logStep("[BOOT] Starting setup (Ethernet only)...");
   SPI.begin();
   setSpiChipSelectsIdle();
 
@@ -598,23 +546,31 @@ void setup()
   Serial.println(version, HEX);
   Serial.flush();
 
-  logStep("[INIT] W5500 fallback...");
+  logStep("[INIT] W5500...");
   Ethernet.init(ETH_CS_PIN);
   if (Ethernet.begin(ethMac) == 0) {
     logStep("[INIT] DHCP failed; using fixed Ethernet IP");
     Ethernet.begin(ethMac, ethFixedIp);
   }
   delay(100);
+
   if (Ethernet.hardwareStatus() != EthernetNoHardware) {
     logValue("[INIT] Ethernet IP:", Ethernet.localIP().toString());
     logStep(Ethernet.linkStatus() == LinkON ? "[INIT] Ethernet cable connected."
                                             : "[INIT] Ethernet cable not connected.");
   } else {
-    logStep("[INIT] No W5500 found; Wi-Fi will be the only network.");
+    logStep("[INIT] No W5500 found. Check CS/RST wiring and SPI pins.");
   }
 
   setSpiChipSelectsIdle();
-  ensureWifi();
+
+  if (laravelPortReachable()) {
+    logStep("[NET] Laravel port is reachable.");
+  } else {
+    logValue("[NET] Laravel port NOT reachable at", String(SERVER_HOST) + ":" + String(SERVER_PORT));
+    logStep("[NET] Fix SERVER_HOST, run ops\\allow-lan-access.bat, or start Laravel.");
+  }
+
   gsmInit();
   setSpiChipSelectsIdle();
 

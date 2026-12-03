@@ -118,6 +118,13 @@
             box-shadow: 0 0 0 3px rgba(245, 158, 11, .18);
         }
 
+        .row-photo-mismatch {
+            background-color: #ffe3e3 !important;
+        }
+        .row-photo-mismatch:hover {
+            background-color: #ffd6d6 !important;
+        }
+
         .modal-shell {
             border: 0;
             border-radius: 1rem;
@@ -278,8 +285,16 @@
                                     </div>
                                 </div>
                                 <div class="d-flex align-items-center gap-2">
-                                    <span data-year-total="{{ $year }}" id="year-total-{{ $year }}" class="badge rounded-pill bg-success bg-opacity-10 text-success px-3 py-2">
-                                        {{ $yearTotal }} {{ Str::plural('entry', $yearTotal) }}
+                                    <span class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-end">
+                                        <span data-year-total="{{ $year }}" id="year-total-{{ $year }}" class="badge rounded-pill bg-success bg-opacity-10 text-success px-3 py-2">
+                                            {{ $yearTotal }} {{ Str::plural('entry', $yearTotal) }}
+                                        </span>
+                                        @php
+                                            $yearFlaggedTotal = collect($sections)->sum(fn ($section) => ($sectionFlaggedCounts[$year . '|' . $section] ?? 0));
+                                        @endphp
+                                        <span data-year-flagged="{{ $year }}" id="year-flagged-{{ $year }}" class="badge rounded-pill bg-danger bg-opacity-10 text-danger px-2 py-2 small {{ $yearFlaggedTotal > 0 ? '' : 'd-none' }}">
+                                            <i class="bi bi-flag-fill me-1"></i>{{ $yearFlaggedTotal }} flagged
+                                        </span>
                                     </span>
                                     <i id="icon-year-{{ $year }}" class="bi bi-chevron-down text-muted chevron"></i>
                                 </div>
@@ -301,8 +316,13 @@
                                                 </div>
                                             </div>
                                             <div class="d-flex align-items-center gap-2">
-                                                <span data-section-count="{{ $year }}|{{ $section }}" class="badge rounded-pill bg-primary bg-opacity-10 text-primary px-3 py-2">
-                                                    {{ $sectionCounts[$year . '|' . $section] ?? 0 }} {{ Str::plural('entry', $sectionCounts[$year . '|' . $section] ?? 0) }}
+                                                <span class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-end">
+                                                    <span data-section-count="{{ $year }}|{{ $section }}" class="badge rounded-pill bg-primary bg-opacity-10 text-primary px-3 py-2">
+                                                        {{ $sectionCounts[$year . '|' . $section] ?? 0 }} {{ Str::plural('entry', $sectionCounts[$year . '|' . $section] ?? 0) }}
+                                                    </span>
+                                                    <span data-section-flagged="{{ $year }}|{{ $section }}" class="badge rounded-pill bg-danger bg-opacity-10 text-danger px-2 py-2 small {{ ($sectionFlaggedCounts[$year . '|' . $section] ?? 0) > 0 ? '' : 'd-none' }}">
+                                                        <i class="bi bi-flag-fill me-1"></i>{{ $sectionFlaggedCounts[$year . '|' . $section] ?? 0 }} flagged
+                                                    </span>
                                                 </span>
                                                 <i class="bi bi-chevron-right text-primary"></i>
                                             </div>
@@ -325,13 +345,17 @@
         <div class="card modal-shell w-100" style="max-width: 64rem; max-height: 88vh;">
             <!-- Modal Header -->
             <div class="d-flex justify-content-between align-items-center text-white px-3 px-md-4 py-3" style="background-color: var(--ieti-green);">
-                <div class="d-flex align-items-center gap-3">
+                <div class="d-flex align-items-center gap-3 flex-wrap">
                     <i class="bi bi-clock-history fs-5"></i>
                     <h3 id="modalTitle" class="h6 fw-bold mb-0"></h3>
                     <span id="modal-live-badge" class="badge rounded-pill badge-live d-inline-flex align-items-center gap-2 px-3 py-2">
                         <span class="live-dot"></span>
                         <span id="modal-live-label">Live</span>
                     </span>
+                    <div class="form-check form-switch mb-0 ms-1">
+                        <input class="form-check-input" type="checkbox" role="switch" id="flaggedOnlyFilter" onchange="onFlaggedFilterChange()">
+                        <label class="form-check-label small text-white" for="flaggedOnlyFilter">Flagged only</label>
+                    </div>
                 </div>
                 <button type="button" onclick="closeSectionModal()" class="btn btn-sm btn-light btn-square border-0" aria-label="Close">
                     <i class="bi bi-x-lg"></i>
@@ -446,6 +470,7 @@
         let currentPage = 1;
         let lastPage = 1;
         let totalEntries = 0;
+        let flaggedOnly = false;
 
         // Toggle Year Sections
         function toggleYear(yearNum) {
@@ -468,6 +493,7 @@
             currentSection = section;
             currentYear = year;
             currentStudentNumber = null;
+            flaggedOnly = document.getElementById('flaggedOnlyFilter')?.checked || false;
 
             document.getElementById('modalTitle').textContent = `Year ${year} — Section ${section}`;
             document.getElementById('sectionModal').classList.remove('hidden');
@@ -499,6 +525,7 @@
             currentSection = null;
             currentYear = null;
             currentStudentNumber = number;
+            flaggedOnly = document.getElementById('flaggedOnlyFilter')?.checked || false;
 
             document.getElementById('modalTitle').textContent = `Student ${number}`;
             document.getElementById('sectionModal').classList.remove('hidden');
@@ -525,9 +552,11 @@
 
             if (isStudentMode) {
                 const params = new URLSearchParams({ student_number: currentStudentNumber, page: currentPage });
+                if (flaggedOnly) params.set('flagged', '1');
                 url = STUDENT_URL + '?' + params.toString();
             } else {
                 const params = new URLSearchParams({ year: currentYear, page: currentPage, date: selectedDate() });
+                if (flaggedOnly) params.set('flagged', '1');
                 url = SECTION_URL.replace('__SECTION__', encodeURIComponent(currentSection)) + '?' + params.toString();
             }
 
@@ -585,11 +614,17 @@
                     const name = `${student.first_name || ''} ${student.last_name || ''}`.trim() || 'Unknown';
                     const status = renderStatus(log);
                     const dateLabel = log.date ? formatDate(log.date) : '-';
+                    const mismatch = !!log.photo_mismatch_flagged;
+                    const mismatchReason = escapeHtml(log.photo_mismatch_reason || 'Tapped but did not match the person on the RFID/photo.');
+                    const rowClass = mismatch ? ' class="row-photo-mismatch"' : '';
 
                     return `
-                        <tr>
+                        <tr${rowClass}>
                             <td class="ps-3 fw-semibold text-dark">${escapeHtml(student.student_number || '-')}</td>
-                            <td>${escapeHtml(name)}</td>
+                            <td>
+                                ${escapeHtml(name)}
+                                ${mismatch ? `<div class="small text-danger mt-1"><i class="bi bi-flag-fill me-1"></i>Photo mismatch: ${mismatchReason}</div>` : ''}
+                            </td>
                             <td class="text-muted">Year ${escapeHtml(student.year_level || '-')} &middot; ${escapeHtml(student.section || '-')}</td>
                             <td class="text-muted">${dateLabel}</td>
                             <td>${escapeHtml(log.time_in || '-')}</td>
@@ -657,6 +692,14 @@
         }
 
         // Close Modal
+        function onFlaggedFilterChange() {
+            flaggedOnly = document.getElementById('flaggedOnlyFilter')?.checked || false;
+            currentPage = 1;
+            if (currentSection || currentStudentNumber) {
+                loadSectionLogs();
+            }
+        }
+
         function closeSectionModal() {
             document.getElementById('sectionModal').classList.add('hidden');
             clearInterval(modalTimer);
@@ -744,11 +787,18 @@
 
                 const data = await response.json();
                 const counts = data.counts || {};
+                const flaggedCounts = data.flagged_counts || {};
                 const isToday = data.is_today !== false;
 
                 document.querySelectorAll('[data-section-count]').forEach(el => {
                     const count = counts[el.dataset.sectionCount] || 0;
                     el.textContent = `${count} ${count === 1 ? 'entry' : 'entries'}`;
+                });
+
+                document.querySelectorAll('[data-section-flagged]').forEach(el => {
+                    const f = flaggedCounts[el.dataset.sectionFlagged] || 0;
+                    el.innerHTML = f > 0 ? `<i class="bi bi-flag-fill me-1"></i>${f} flagged` : '';
+                    el.classList.toggle('d-none', f <= 0);
                 });
 
                 document.querySelectorAll('[data-year-total]').forEach(el => {
@@ -757,6 +807,15 @@
                         total += counts[sectionEl.dataset.sectionCount] || 0;
                     });
                     el.textContent = `${total} ${total === 1 ? 'entry' : 'entries'}`;
+                });
+
+                document.querySelectorAll('[data-year-flagged]').forEach(el => {
+                    let fTotal = 0;
+                    document.querySelectorAll(`[data-section-flagged^="${el.dataset.yearFlagged}|"]`).forEach(sectionEl => {
+                        fTotal += flaggedCounts[sectionEl.dataset.sectionFlagged] || 0;
+                    });
+                    el.innerHTML = fTotal > 0 ? `<i class="bi bi-flag-fill me-1"></i>${fTotal} flagged` : '';
+                    el.classList.toggle('d-none', fTotal <= 0);
                 });
 
                 const totalEl = document.getElementById('total-today');

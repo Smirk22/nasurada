@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\EntryLog;
 use App\Models\SentMessage;
 use App\Models\Student;
+use App\Models\StudentTemporaryPass;
 use App\Models\Visitor;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -14,6 +15,11 @@ use Illuminate\Support\Facades\Auth;
 class GuardController extends Controller
 {
     /**
+     * Number of temporary passes shown per page.
+     */
+    private const VISITORS_PER_PAGE = 10;
+
+    /**
      * Display Guard Dashboard
      */
     public function dashboard(Request $request)
@@ -22,11 +28,11 @@ class GuardController extends Controller
 
         $today = today();
 
-        // Live feed: Show today's last scanned students (unique per student/log)
+        // Live feed: Show today's last scanned cards (unique per owner/log)
         $feedPerPage = 10;
         $feedPage = max(1, (int) $request->query('feed_page', 1));
         $feedLogs = EntryLog::whereDate('date', $today)
-            ->with(['student', 'visitor'])
+            ->with(['student', 'visitor', 'studentTemporaryPass'])
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->get()
@@ -81,14 +87,20 @@ class GuardController extends Controller
         // Alerts box: the 5 most recent denied/unknown scans
         $deniedEntries = EntryLog::whereDate('date', $today)
             ->whereIn('status', ['denied', 'unknown', 'expired'])
-            ->with(['student', 'visitor'])
+            ->with(['student', 'visitor', 'studentTemporaryPass'])
             ->orderByDesc('id')
             ->limit(5)
             ->get()
             ->map(function ($log) {
+                $temporaryName = match ($log->pass_type) {
+                    EntryLog::PASS_STUDENT_TEMPORARY => $log->studentTemporaryPass?->student_name,
+                    EntryLog::PASS_VISITOR => $log->visitor?->visitor_name,
+                    default => null,
+                };
+
                 $name = $log->student
                     ? trim($log->student->first_name.' '.$log->student->last_name)
-                    : ($log->visitor?->visitor_name ?? 'UID: '.($log->card_uid ?? 'Unknown'));
+                    : ($temporaryName ?? 'UID: '.($log->card_uid ?? 'Unknown'));
 
                 return [
                     'time' => $name
@@ -98,31 +110,6 @@ class GuardController extends Controller
             ->all();
 
         $visitorsOnCampus = Visitor::active()->count();
-
-        $assignedRfidOwners = Student::query()
-            ->whereNotNull('rfid_tag')
-            ->where('rfid_tag', '!=', '')
-            ->get(['first_name', 'last_name', 'rfid_tag'])
-            ->mapWithKeys(function (Student $student) {
-                $tag = strtoupper(preg_replace('/\s+/', '', $student->rfid_tag));
-
-                return [$tag => trim($student->first_name.' '.$student->last_name)];
-            })
-            ->all();
-
-        $visitorRfidOwners = Visitor::active()
-            ->whereNotNull('rfid_tag')
-            ->where('rfid_tag', '!=', '')
-            ->get(['visitor_name', 'rfid_tag'])
-            ->mapWithKeys(function (Visitor $visitor) {
-                $tag = strtoupper(preg_replace('/\s+/', '', $visitor->rfid_tag));
-
-                return [$tag => $visitor->visitor_name.' (visitor)'];
-            })
-            ->all();
-
-        // Students take precedence when a tag appears in both tables.
-        $assignedRfidOwners += $visitorRfidOwners;
 
         return view('guards.dashboard', [
             'entryLogs' => $entryLogs,
@@ -135,7 +122,6 @@ class GuardController extends Controller
             'sentMessagesCount' => $sentMessagesCount,
             'sentMessages' => $sentMessages,
             'deniedEntries' => $deniedEntries,
-            'assignedRfidOwners' => $assignedRfidOwners,
         ]);
     }
 
@@ -155,31 +141,35 @@ class GuardController extends Controller
     {
         $this->authorizeGuardAccess();
 
-        // Newest activity first
         $log = EntryLog::whereDate('date', today())
-            ->with(['student', 'visitor'])
+            ->with(['student', 'visitor', 'studentTemporaryPass'])
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->first();
 
-        // Nothing scanned today yet
         if (! $log) {
             return response()->json(['scan' => null]);
         }
 
         $student = $log->student;
-        $visitor = $log->visitor;
-        $hasPerson = ! is_null($student) || ! is_null($visitor);
+        $visitor = $log->pass_type === EntryLog::PASS_VISITOR ? $log->visitor : null;
+        $studentPass = $log->pass_type === EntryLog::PASS_STUDENT_TEMPORARY ? $log->studentTemporaryPass : null;
+        $temporaryPass = $studentPass ?? $visitor;
+        $hasPerson = ! is_null($student) || ! is_null($temporaryPass);
         $isUnknown = ! $hasPerson || $log->status === 'unknown';
         $isExpired = ! $isUnknown && $log->status === 'expired';
         $isDenied = ! $isUnknown && ! $isExpired && $log->status === 'denied';
         $granted = ! $isUnknown && ! $isDenied && ! $isExpired;
         $isOut = $granted && $log->time_out !== null;
-        $isVisitor = ! $isUnknown && ! is_null($visitor);
+        $isVisitor = ! is_null($visitor);
+        $isStudentTemporaryPass = ! is_null($studentPass);
 
         if ($student) {
             $name = trim($student->first_name.' '.$student->last_name);
             $number = $student->student_number;
+        } elseif ($studentPass) {
+            $name = $studentPass->student_name;
+            $number = 'Temporary Pass ID: '.$studentPass->id_number;
         } elseif ($visitor) {
             $name = $visitor->visitor_name;
             $number = 'Visitor ID: '.$visitor->id_number;
@@ -196,11 +186,12 @@ class GuardController extends Controller
                 'is_unknown' => $isUnknown,
                 'is_expired' => $isExpired,
                 'is_visitor' => $isVisitor,
+                'is_student_temporary_pass' => $isStudentTemporaryPass,
                 'card_uid' => $log->card_uid ?? 'Unknown',
                 'action' => $isUnknown
                     ? 'UNKNOWN'
                     : ($isExpired
-                        ? ($isVisitor ? 'EXPIRED VISITOR ID' : 'EXPIRED')
+                        ? (($isVisitor || $isStudentTemporaryPass) ? 'EXPIRED TEMPORARY PASS' : 'EXPIRED')
                         : ($isOut ? 'OUT' : 'IN')),
                 'time' => Carbon::parse($log->time_in)->format('h:i:s A'),
                 'name' => $isUnknown ? 'Unregistered Tag' : $name,
@@ -212,7 +203,7 @@ class GuardController extends Controller
     }
 
     /**
-     * Store visitor pass
+     * Store a visitor temporary pass.
      */
     public function visitorStore(Request $request)
     {
@@ -237,6 +228,16 @@ class GuardController extends Controller
             ]);
         }
 
+        $tagAlreadyUsedByStudentPass = StudentTemporaryPass::active()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->exists();
+
+        if ($tagAlreadyUsedByStudentPass) {
+            return redirect()->back()->withInput()->withErrors([
+                'rfid_tag' => 'This RFID tag is already assigned to an active student temporary pass.',
+            ]);
+        }
+
         $visitor = Visitor::whereRaw(
             "UPPER(REPLACE(rfid_tag, ' ', '')) = ?",
             [$uid]
@@ -244,13 +245,10 @@ class GuardController extends Controller
 
         if ($visitor && $visitor->isActive()) {
             return redirect()->back()->withInput()->withErrors([
-                'rfid_tag' => 'This RFID tag is already assigned to an active visitor.',
+                'rfid_tag' => 'This RFID tag is already assigned to an active temporary pass.',
             ]);
         }
 
-        // A pass is identified by the person's credentials, not just the tag.
-        // Without this check the same student could be registered twice using
-        // two different RFID tags (or by typing a tag instead of scanning it).
         $nameKey = Visitor::normalizeName($validated['visitor_name']);
         $idKey = Visitor::normalizeIdNumber($validated['id_number']);
 
@@ -267,7 +265,7 @@ class GuardController extends Controller
 
         if ($duplicate) {
             return redirect()->back()->withInput()->withErrors([
-                'visitor_name' => 'This student already has an active temporary pass (same name or ID number). Remove that pass before issuing a new one.',
+                'visitor_name' => 'This visitor already has an active temporary pass (same name or ID number).',
             ]);
         }
 
@@ -281,51 +279,103 @@ class GuardController extends Controller
         ];
 
         if ($visitor) {
-            // Reuse the old record when a returned RFID tag is issued again.
             $visitor->update($data);
         } else {
             Visitor::create($data);
         }
 
-        return redirect()->back()->with('success', 'Visitor registered and added to the Visitor\'s List.');
+        return redirect()->back()->with('success', 'Temporary pass registered and added to the list.');
     }
 
     /**
-     * Display the active Visitor's List.
+     * Store a student temporary pass in its own table.
      */
-    public function visitors()
+    public function studentTemporaryPassStore(Request $request)
     {
-        $this->authorizeGuardAccess();
-
-        return view('guards.visitors', [
-            'visitors' => Visitor::active()->latest()->get(),
-            'removedCount' => Visitor::whereNotNull('removed_at')->count(),
+        $validated = $request->validate([
+            'student_name' => 'required|string|max:255',
+            'id_type' => 'required|in:school_id,student_id,drivers_license,passport,national_id,registration_card',
+            'id_number' => 'required|string|max:50',
+            'visiting_department' => 'required|string|max:255',
+            'reason' => 'required|in:loss_rfid,loss_id,forgot_id,forgot_rfid,enrolling',
+            'rfid_tag' => 'required|string|max:32',
         ]);
+
+        $uid = strtoupper(preg_replace('/\s+/', '', $validated['rfid_tag']));
+
+        $tagAlreadyUsedByStudent = Student::whereRaw(
+            "UPPER(REPLACE(rfid_tag, ' ', '')) = ?",
+            [$uid]
+        )->exists();
+
+        if ($tagAlreadyUsedByStudent) {
+            return redirect()->back()->withInput()->withErrors([
+                'rfid_tag' => 'This RFID tag is already assigned to a student.',
+            ]);
+        }
+
+        $tagAlreadyUsedByVisitor = Visitor::active()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->exists();
+
+        if ($tagAlreadyUsedByVisitor) {
+            return redirect()->back()->withInput()->withErrors([
+                'rfid_tag' => 'This RFID tag is already assigned to an active visitor temporary pass.',
+            ]);
+        }
+
+        $pass = StudentTemporaryPass::whereRaw(
+            "UPPER(REPLACE(rfid_tag, ' ', '')) = ?",
+            [$uid]
+        )->first();
+
+        if ($pass && $pass->isActive()) {
+            return redirect()->back()->withInput()->withErrors([
+                'rfid_tag' => 'This RFID tag is already assigned to an active temporary pass.',
+            ]);
+        }
+
+        $nameKey = StudentTemporaryPass::normalizeName($validated['student_name']);
+        $idKey = StudentTemporaryPass::normalizeIdNumber($validated['id_number']);
+
+        $duplicate = StudentTemporaryPass::active()
+            ->when($pass, fn ($query) => $query->whereKeyNot($pass->id))
+            ->get(['id', 'student_name', 'id_type', 'id_number'])
+            ->first(function (StudentTemporaryPass $existing) use ($nameKey, $idKey, $validated): bool {
+                $sameName = StudentTemporaryPass::normalizeName($existing->student_name) === $nameKey;
+                $sameId = $existing->id_type === $validated['id_type']
+                    && StudentTemporaryPass::normalizeIdNumber($existing->id_number) === $idKey;
+
+                return $sameName || $sameId;
+            });
+
+        if ($duplicate) {
+            return redirect()->back()->withInput()->withErrors([
+                'student_name' => 'This student already has an active temporary pass (same name or ID number).',
+            ]);
+        }
+
+        $data = [
+            'student_name' => $validated['student_name'],
+            'id_type' => $validated['id_type'],
+            'id_number' => $validated['id_number'],
+            'visiting_department' => $validated['visiting_department'],
+            'reason' => $validated['reason'],
+            'rfid_tag' => $uid,
+            'removed_at' => null,
+        ];
+
+        if ($pass) {
+            $pass->update($data);
+        } else {
+            StudentTemporaryPass::create($data);
+        }
+
+        return redirect()->back()->with('success', 'Student temporary pass registered and added to the list.');
     }
 
     /**
-     * Display today's visitor scan logs.
-     */
-    public function visitorLogs()
-    {
-        $this->authorizeGuardAccess();
-
-        $visitorLogs = EntryLog::whereDate('date', today())
-            ->whereNotNull('visitor_id')
-            ->with('visitor')
-            ->orderByDesc('updated_at')
-            ->orderByDesc('id')
-            ->get();
-
-        return view('guards.visitor-logs', [
-            'visitorLogs' => $visitorLogs,
-        ]);
-    }
-
-    /**
-     * Remove a visitor. The record is kept for history, but the RFID tag is no
-     * longer treated as an expired visitor ID when scanned. Removed visitors
-     * are skipped by the scan lookup, and their old tag can be assigned again.
+     * Remove a visitor temporary pass so its RFID tag can be reused.
      */
     public function visitorDestroy(Visitor $visitor)
     {
@@ -337,6 +387,90 @@ class GuardController extends Controller
             'success',
             "{$visitor->visitor_name} was removed. Their RFID tag is now available for a new visitor."
         );
+    }
+
+    /**
+     * Display visitor temporary pass registration and the full pass list.
+     */
+    public function visitorTemporaryPass()
+    {
+        $this->authorizeGuardAccess();
+
+        $visitorPasses = EntryLog::query()
+            ->where('pass_type', EntryLog::PASS_VISITOR)
+            ->whereHas('visitor')
+            ->with('visitor')
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->get();
+
+        return view('guards.visitor-temporary-pass', [
+            'assignedRfidOwners' => $this->assignedRfidOwners(),
+            'visitorPasses' => $visitorPasses,
+        ]);
+    }
+
+    /**
+     * Display the active Student Temporary Pass list.
+     */
+    public function visitors()
+    {
+        $this->authorizeGuardAccess();
+
+        $visitors = StudentTemporaryPass::active()
+            ->latest()
+            ->paginate(self::VISITORS_PER_PAGE)
+            ->withQueryString();
+
+        return view('guards.visitors', [
+            'visitors' => $visitors,
+            'removedCount' => StudentTemporaryPass::whereNotNull('removed_at')->count(),
+            'assignedRfidOwners' => $this->assignedRfidOwners(),
+        ]);
+    }
+
+    /**
+     * Map every assigned RFID tag to its owner so the registration form can
+     * warn before a duplicate tag is submitted.
+     *
+     * Students take precedence when a tag appears in multiple tables.
+     */
+    private function assignedRfidOwners(): array
+    {
+        $studentOwners = Student::query()
+            ->whereNotNull('rfid_tag')
+            ->where('rfid_tag', '!=', '')
+            ->get(['first_name', 'last_name', 'rfid_tag'])
+            ->mapWithKeys(function (Student $student) {
+                $tag = strtoupper(preg_replace('/\s+/', '', $student->rfid_tag));
+
+                return [$tag => trim($student->first_name.' '.$student->last_name)];
+            })
+            ->all();
+
+        $visitorOwners = Visitor::active()
+            ->whereNotNull('rfid_tag')
+            ->where('rfid_tag', '!=', '')
+            ->get(['visitor_name', 'rfid_tag'])
+            ->mapWithKeys(function (Visitor $visitor) {
+                $tag = strtoupper(preg_replace('/\s+/', '', $visitor->rfid_tag));
+
+                return [$tag => $visitor->visitor_name.' (temporary pass)'];
+            })
+            ->all();
+
+        $studentPassOwners = StudentTemporaryPass::active()
+            ->whereNotNull('rfid_tag')
+            ->where('rfid_tag', '!=', '')
+            ->get(['student_name', 'rfid_tag'])
+            ->mapWithKeys(function (StudentTemporaryPass $pass) {
+                $tag = strtoupper(preg_replace('/\s+/', '', $pass->rfid_tag));
+
+                return [$tag => $pass->student_name.' (student temporary pass)'];
+            })
+            ->all();
+
+        return $studentOwners + $studentPassOwners + $visitorOwners;
     }
 
     /**

@@ -2,14 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\NormalizesPassCredentials;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Str;
 
 class Visitor extends Model
 {
     use HasFactory;
+    use NormalizesPassCredentials;
 
     protected $fillable = [
         'visitor_name',
@@ -27,9 +28,10 @@ class Visitor extends Model
         ];
     }
 
+    /** @return HasMany<EntryLog, $this> */
     public function entryLogs(): HasMany
     {
-        return $this->hasMany(EntryLog::class);
+        return $this->hasMany(EntryLog::class, 'card_uid', 'rfid_tag');
     }
 
     public function isActive(): bool
@@ -40,21 +42,5 @@ class Visitor extends Model
     public function scopeActive($query)
     {
         return $query->whereNull('removed_at');
-    }
-
-    /**
-     * Normalize a student/visitor name so the same credentials entered with
-     * different casing or spacing are treated as the same person.
-     */
-    public static function normalizeName(?string $name): string
-    {
-        $cleaned = preg_replace('/[^\p{L}\p{N}\s]/u', ' ', (string) $name) ?? '';
-
-        return Str::lower(trim(preg_replace('/\s+/', ' ', $cleaned) ?? ''));
-    }
-
-    public static function normalizeIdNumber(?string $idNumber): string
-    {
-        return Str::lower(trim((string) $idNumber));
     }
 }

@@ -196,7 +196,7 @@ class AdminController extends Controller
         $to = $validated['to'] ?? null;
 
         $query = EntryLog::query()
-            ->with(['student', 'visitor'])
+            ->with(['student', 'studentTemporaryPass', 'visitor'])
             ->when($from, fn ($query) => $query->whereDate('date', '>=', $from))
             ->when($to, fn ($query) => $query->whereDate('date', '<=', $to))
             ->orderByDesc('date')
@@ -238,11 +238,12 @@ class AdminController extends Controller
             $query->chunk(500, function ($logs) use ($handle) {
                 foreach ($logs as $log) {
                     $student = $log->student;
-                    $visitor = $log->visitor;
+                    $studentPass = $log->pass_type === EntryLog::PASS_STUDENT_TEMPORARY ? $log->studentTemporaryPass : null;
+                    $visitor = $log->pass_type === EntryLog::PASS_VISITOR ? $log->visitor : null;
 
                     $name = $student
                         ? trim($student->first_name.' '.$student->last_name)
-                        : (string) ($visitor->visitor_name ?? '');
+                        : (string) ($studentPass->student_name ?? $visitor->visitor_name ?? '');
 
                     fputcsv($handle, array_map(
                         fn ($value) => $this->csvValue($value),

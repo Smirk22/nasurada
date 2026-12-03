@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Guard Dashboard - IETI SEVS</title>
 
     {{-- Bootstrap 5 (CDN) --}}
@@ -147,6 +148,13 @@
             background-color: #198754;
             animation: live-pulse 1.5s ease-in-out infinite;
         }
+
+        .row-photo-mismatch {
+            background-color: #ffe3e3 !important;
+        }
+        .row-photo-mismatch:hover {
+            background-color: #ffd6d6 !important;
+        }
     </style>
 </head>
 <body class="font-sans min-h-screen">
@@ -268,23 +276,29 @@
                                     <th class="py-3">Time In</th>
                                     <th class="py-3">Time Out</th>
                                     <th class="py-3">Status</th>
-                                    <th class="py-3 pe-4">Enrollment</th>
+                                    <th class="py-3">Enrollment</th>
+                                    <th class="py-3 pe-4">Action</th>
                                 </tr>
                             </thead>
                             <tbody id="live-feed">
                                 @forelse($entryLogs as $log)
                                     @php
-                                        $isVisitor = !is_null($log->visitor_id) && $log->visitor;
-                                        $isUnknown = (is_null($log->student_id) && is_null($log->visitor_id)) || $log->status === 'unknown';
+                                        $studentPass = $log->pass_type === \App\Models\EntryLog::PASS_STUDENT_TEMPORARY ? $log->studentTemporaryPass : null;
+                                        $visitor = $log->pass_type === \App\Models\EntryLog::PASS_VISITOR ? $log->visitor : null;
+                                        $isVisitor = !is_null($visitor) && is_null($studentPass);
+                                        $isStudentPass = !is_null($studentPass);
+                                        $isUnknown = (is_null($log->student_id) && is_null($studentPass) && is_null($visitor)) || $log->status === 'unknown';
                                         $isExpired = !$isUnknown && $log->status === 'expired';
                                         $isDenied = !$isUnknown && !$isExpired && $log->status === 'denied';
                                         $isBadScan = $isUnknown || $isDenied || $isExpired;
                                         $personName = $log->student
                                             ? trim($log->student->first_name.' '.$log->student->last_name)
-                                            : ($log->visitor?->visitor_name);
+                                            : ($studentPass?->student_name ?? $visitor?->visitor_name);
+                                        $photoMismatch = (bool) ($log->photo_mismatch_flagged ?? false);
+                                        $rowHighlight = $isBadScan ? 'table-danger' : ($photoMismatch ? 'row-photo-mismatch' : '');
                                     @endphp
 
-                                    <tr class="{{ $isBadScan ? 'table-danger' : '' }}">
+                                    <tr class="{{ $rowHighlight }}">
                                         <!-- Photo / Icon -->
                                         <td class="ps-4">
                                             @if(!$isUnknown && $log->student && $log->student->photo)
@@ -295,9 +309,9 @@
                                                 <span class="photo-avatar bg-success text-white">
                                                     {{ strtoupper(substr($log->student->first_name, 0, 1)) }}
                                                 </span>
-                                            @elseif($isVisitor)
-                                                <span class="photo-avatar bg-primary text-white">
-                                                    {{ strtoupper(substr($log->visitor->visitor_name, 0, 1)) }}
+                                            @elseif($isVisitor || $isStudentPass)
+                                                <span class="photo-avatar {{ $isStudentPass ? 'bg-info' : 'bg-primary' }} text-white">
+                                                    {{ strtoupper(substr($personName, 0, 1)) }}
                                                 </span>
                                             @else
                                                 <span class="photo-avatar bg-danger text-white">
@@ -320,6 +334,8 @@
                                                 {{ $personName }}
                                                 @if($isVisitor)
                                                     <span class="badge text-bg-info ms-1">Visitor</span>
+                                                @elseif($isStudentPass)
+                                                    <span class="badge text-bg-info ms-1">Student Temporary Pass</span>
                                                 @endif
                                             @endif
                                         </td>
@@ -328,8 +344,10 @@
                                         <td class="{{ $isBadScan ? 'text-danger rfid-code fw-semibold' : 'text-muted' }}">
                                             @if($isUnknown)
                                                 UID: {{ $log->card_uid ?? 'N/A' }}
+                                            @elseif($isStudentPass)
+                                                Temporary Pass ID: {{ $studentPass->id_number }}
                                             @elseif($isVisitor)
-                                                Visitor ID: {{ $log->visitor->id_number }}
+                                                Visitor ID: {{ $visitor->id_number }}
                                             @else
                                                 {{ $log->student->student_number }}
                                             @endif
@@ -361,7 +379,7 @@
                                         </td>
 
                                         <!-- Enrollment -->
-                                        <td class="pe-4">
+                                        <td>
                                             @if($isUnknown)
                                                 <span class="badge text-bg-danger">Not in Database</span>
                                             @elseif($isVisitor)
@@ -374,6 +392,23 @@
                                                 <span class="badge {{ $log->student->status === 'Enrolled' ? 'text-bg-primary' : 'text-bg-secondary' }}">
                                                     {{ $log->student->status }}
                                                 </span>
+                                            @endif
+                                        </td>
+                                        <td class="pe-4">
+                                            @if($log->student_id && !$isUnknown && !$isExpired && !$isDenied)
+                                                @if($photoMismatch)
+                                                    <span class="badge text-bg-danger" title="{{ e($log->photo_mismatch_reason ?? '') }}">
+                                                        <i class="bi bi-flag-fill me-1"></i>Flagged
+                                                    </span>
+                                                @else
+                                                    <button type="button" class="btn btn-sm btn-outline-danger js-flag-mismatch"
+                                                        data-flag-url="{{ route('entry-logs.flagPhotoMismatch', $log) }}"
+                                                        title="Tapped but person does not match RFID/photo">
+                                                        <i class="bi bi-flag me-1"></i>Flag mismatch
+                                                    </button>
+                                                @endif
+                                            @else
+                                                <span class="text-muted small">—</span>
                                             @endif
                                         </td>
                                     </tr>
@@ -402,92 +437,9 @@
                     </div>
                 </div>
 
-                <!-- Register Temporary Pass -->
+                <!-- Alerts & Today's Summary -->
                 <div class="row g-3 g-lg-4">
-                    <!-- Register Temporary Pass -->
-                    <div class="col-12 col-lg-6">
-                        <div class="card page-card h-100">
-                            <div class="card-body p-4">
-                                <h2 class="h5 fw-bold text-dark mb-3">
-                                    <i class="bi bi-person-vcard text-success me-2"></i>Register Temporary Pass
-                                </h2>
-
-                                <form id="temporaryPassForm" action="{{ route('guard.temporary-pass.store') }}" method="POST" class="row g-3">
-                                    @csrf
-
-                                    <!-- Full Name -->
-                                    <div class="col-12">
-                                        <label class="form-label small fw-semibold text-secondary" for="visitor_name">Full Name</label>
-                                        <input type="text" name="visitor_name" id="visitor_name" required
-                                               class="form-control" placeholder="Visitor name">
-                                    </div>
-
-                                    <!-- ID Type & Number -->
-                                    <div class="col-12 col-md-6">
-                                        <label class="form-label small fw-semibold text-secondary" for="id_type">ID Type</label>
-                                        <select name="id_type" id="id_type" required class="form-select">
-                                            <option value="">Select ID</option>
-                                            <option value="drivers_license">Driver's License</option>
-                                            <option value="passport">Passport</option>
-                                            <option value="national_id">National ID</option>
-                                            <option value="registration_card">Registration Card</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-12 col-md-6">
-                                        <label class="form-label small fw-semibold text-secondary" for="id_number">ID Number</label>
-                                        <input type="text" name="id_number" id="id_number" required
-                                               class="form-control" placeholder="ID #">
-                                    </div>
-
-                                    <!-- Visiting -->
-                                    <div class="col-12">
-                                        <label class="form-label small fw-semibold text-secondary" for="visiting_department">Visiting</label>
-                                        <select name="visiting_department" id="visiting_department" required class="form-select">
-                                            <option value="">Department</option>
-                                            <option value="registrar">Registrar</option>
-                                            <option value="admin">Administration</option>
-                                            <option value="faculty">Faculty</option>
-                                            <option value="loss_of_rfid_id">Loss of RFID/ID</option>
-                                        </select>
-                                    </div>
-
-                                    <!-- Available RFID Tag -->
-                                    <div class="col-12 rfid-picker">
-                                        <label class="form-label small fw-semibold text-secondary" for="temporary_pass_rfid_tag">Assign RFID Tag</label>
-                                        <div class="input-group">
-                                            <input type="text" name="rfid_tag" id="temporary_pass_rfid_tag" placeholder="Scan an RFID tag or type it here" class="form-control" autocomplete="off" required>
-                                            <button type="button" class="btn btn-outline-secondary" id="temporary_pass_rfid_toggle" aria-label="Show RFID scan options">
-                                                <i class="bi bi-chevron-down"></i>
-                                            </button>
-                                        </div>
-                                        <div class="small text-danger mt-1 d-none" id="visitor_rfid_warning"></div>
-                                        <div class="rfid-dropdown d-none" id="visitor_rfid_dropdown">
-                                            <div class="p-2">
-                                                <button type="button" class="btn btn-ieti btn-sm w-100 fw-semibold" id="scan_visitor_rfid_btn">
-                                                    <i class="bi bi-upc-scan me-1"></i> Scan an RFID
-                                                </button>
-                                                <input type="text" id="scan_visitor_rfid_input" class="form-control form-control-sm mt-2 d-none" placeholder="Scan the card or type the tag, then press Enter" autocomplete="off">
-                                                <div class="small text-muted mt-1 d-none" id="scan_visitor_rfid_hint">Waiting for an RFID scan...</div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <!-- Buttons -->
-                                    <div class="col-12 d-flex gap-2 pt-1">
-                                        <button type="submit" class="btn btn-ieti fw-semibold flex-fill">
-                                            <i class="bi bi-check2-circle me-1"></i>Issue Temporary Pass
-                                        </button>
-                                        <button type="reset" class="btn btn-outline-secondary fw-semibold flex-fill">
-                                            Clear
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Alerts & Today's Summary -->
-                    <div class="col-12 col-lg-6">
+                    <div class="col-12">
                         <div id="alerts-list" class="d-flex flex-column gap-3 h-100">
                             <!-- Alerts -->
                             <div class="card page-card border-start border-4 border-danger">
@@ -606,267 +558,6 @@
         setInterval(updateDateTime, 1000);
     </script>
 
-    <!-- Visitor RFID Picker -->
-    <script>
-        const visitorForm = document.getElementById('temporaryPassForm');
-        const visitorRfidInput = document.getElementById('temporary_pass_rfid_tag');
-        const visitorRfidToggle = document.getElementById('temporary_pass_rfid_toggle');
-        const visitorRfidDropdown = document.getElementById('visitor_rfid_dropdown');
-        const scanVisitorRfidBtn = document.getElementById('scan_visitor_rfid_btn');
-        const scanVisitorRfidInput = document.getElementById('scan_visitor_rfid_input');
-        const scanVisitorRfidHint = document.getElementById('scan_visitor_rfid_hint');
-        const visitorRfidWarning = document.getElementById('visitor_rfid_warning');
-
-        const visitorRfidScanModeUrl = '{{ route('guard.rfid.scan-mode') }}';
-        const visitorRfidScanModeCancelUrl = '{{ route('guard.rfid.scan-mode.cancel') }}';
-        const visitorRfidScanLatestUrl = '{{ route('guard.rfid.scan-latest') }}';
-        const visitorRfidCsrfToken = visitorForm.querySelector('input[name="_token"]').value;
-        const assignedRfidOwners = @json($assignedRfidOwners ?? []);
-
-        let visitorScanCommitTimer = null;
-        let visitorRfidPollTimer = null;
-        let visitorRfidPolling = false;
-        let visitorRegistrationArmed = false;
-        let visitorRfidScanStarting = false;
-        let visitorRfidScanWanted = false;
-        let lastVisitorScanNonce = null;
-
-        function normalizeRfid(value) {
-            return (value || '').replace(/\s+/g, '').toUpperCase();
-        }
-
-        function clearVisitorRfidWarning() {
-            visitorRfidWarning.textContent = '';
-            visitorRfidWarning.classList.add('d-none');
-        }
-
-        function showVisitorRfidWarning(message) {
-            visitorRfidWarning.textContent = message;
-            visitorRfidWarning.classList.remove('d-none');
-        }
-
-        function openVisitorRfidDropdown() {
-            visitorRfidDropdown.classList.remove('d-none');
-            beginVisitorRegistrationScan();
-        }
-
-        function closeVisitorRfidDropdown() {
-            visitorRfidDropdown.classList.add('d-none');
-            scanVisitorRfidInput.classList.add('d-none');
-            scanVisitorRfidHint.classList.add('d-none');
-            cancelVisitorRegistrationScan();
-        }
-
-        function commitVisitorRfid(value, owner) {
-            cancelVisitorRegistrationScan();
-
-            const tag = normalizeRfid(value);
-
-            if (!tag) {
-                return false;
-            }
-
-            const assignedOwner = owner || assignedRfidOwners[tag];
-
-            if (assignedOwner) {
-                visitorRfidInput.value = '';
-                scanVisitorRfidInput.value = '';
-                scanVisitorRfidInput.classList.add('d-none');
-                scanVisitorRfidHint.classList.add('d-none');
-                showVisitorRfidWarning(tag + ' is already assigned to ' + assignedOwner + '. Scan another tag.');
-                window.alert('This rfid is already registered');
-                openVisitorRfidDropdown();
-
-                return false;
-            }
-
-            clearVisitorRfidWarning();
-
-            visitorRfidInput.value = tag;
-            scanVisitorRfidInput.value = '';
-            scanVisitorRfidInput.classList.add('d-none');
-            scanVisitorRfidHint.classList.add('d-none');
-            closeVisitorRfidDropdown();
-
-            return true;
-        }
-
-        function scheduleVisitorScanCommit(input) {
-            clearTimeout(visitorScanCommitTimer);
-            visitorScanCommitTimer = setTimeout(function () {
-                if (normalizeRfid(input.value)) {
-                    commitVisitorRfid(input.value);
-                }
-            }, 400);
-        }
-
-        function parseJsonResponse(response) {
-            return response.ok ? response.json() : null;
-        }
-
-        function fetchLatestVisitorRfid() {
-            return fetch(visitorRfidScanLatestUrl, {
-                headers: { 'Accept': 'application/json' },
-                cache: 'no-store'
-            }).then(parseJsonResponse).catch(function () {
-                return null;
-            });
-        }
-
-        function beginVisitorRegistrationScan() {
-            visitorRfidScanWanted = true;
-
-            if (visitorRegistrationArmed || visitorRfidPolling || visitorRfidScanStarting) {
-                return;
-            }
-
-            visitorRfidScanStarting = true;
-
-            fetch(visitorRfidScanModeUrl, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': visitorRfidCsrfToken
-                }
-            }).then(function (response) {
-                visitorRfidScanStarting = false;
-
-                if (!visitorRfidScanWanted) {
-                    if (response.ok) {
-                        visitorRegistrationArmed = true;
-                        cancelVisitorRegistrationScan();
-                    }
-
-                    return;
-                }
-
-                visitorRegistrationArmed = response.ok;
-                startVisitorRfidPolling();
-            }).catch(function () {
-                visitorRfidScanStarting = false;
-
-                if (visitorRfidScanWanted) {
-                    startVisitorRfidPolling();
-                }
-            });
-        }
-
-        function cancelVisitorRegistrationScan() {
-            visitorRfidScanWanted = false;
-            stopVisitorRfidPolling();
-
-            if (!visitorRegistrationArmed) {
-                return;
-            }
-
-            visitorRegistrationArmed = false;
-
-            fetch(visitorRfidScanModeCancelUrl, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': visitorRfidCsrfToken
-                }
-            }).catch(function () {
-                // ignore network errors
-            });
-        }
-
-        function startVisitorRfidPolling() {
-            stopVisitorRfidPolling();
-
-            visitorRfidPolling = true;
-            lastVisitorScanNonce = null;
-
-            visitorRfidPollTimer = setInterval(function () {
-                if (!visitorRfidPolling) {
-                    return;
-                }
-
-                fetchLatestVisitorRfid().then(function (latest) {
-                    if (!visitorRfidPolling || !latest || !latest.uid || latest.nonce === lastVisitorScanNonce) {
-                        return;
-                    }
-
-                    lastVisitorScanNonce = latest.nonce;
-                    visitorRegistrationArmed = false;
-                    stopVisitorRfidPolling();
-                    commitVisitorRfid(latest.uid, latest.owner);
-                });
-            }, 1000);
-        }
-
-        function stopVisitorRfidPolling() {
-            visitorRfidPolling = false;
-
-            if (visitorRfidPollTimer) {
-                clearInterval(visitorRfidPollTimer);
-                visitorRfidPollTimer = null;
-            }
-        }
-
-        visitorRfidInput.addEventListener('click', openVisitorRfidDropdown);
-        visitorRfidInput.addEventListener('input', function () {
-            clearVisitorRfidWarning();
-            scheduleVisitorScanCommit(visitorRfidInput);
-        });
-        visitorRfidInput.addEventListener('keydown', function (event) {
-            if (event.key !== 'Enter') {
-                return;
-            }
-
-            event.preventDefault();
-            commitVisitorRfid(visitorRfidInput.value);
-        });
-
-        visitorRfidToggle.addEventListener('click', function (event) {
-            event.preventDefault();
-
-            if (visitorRfidDropdown.classList.contains('d-none')) {
-                openVisitorRfidDropdown();
-            } else {
-                closeVisitorRfidDropdown();
-            }
-        });
-
-        scanVisitorRfidBtn.addEventListener('click', function () {
-            clearVisitorRfidWarning();
-            scanVisitorRfidInput.value = '';
-            scanVisitorRfidInput.classList.remove('d-none');
-            scanVisitorRfidHint.classList.remove('d-none');
-            scanVisitorRfidInput.focus();
-            beginVisitorRegistrationScan();
-        });
-
-        scanVisitorRfidInput.addEventListener('input', function () {
-            clearVisitorRfidWarning();
-            cancelVisitorRegistrationScan();
-            scheduleVisitorScanCommit(scanVisitorRfidInput);
-        });
-
-        scanVisitorRfidInput.addEventListener('keydown', function (event) {
-            if (event.key !== 'Enter') {
-                return;
-            }
-
-            event.preventDefault();
-            cancelVisitorRegistrationScan();
-            commitVisitorRfid(scanVisitorRfidInput.value);
-        });
-
-        document.addEventListener('click', function (event) {
-            if (!visitorRfidDropdown.classList.contains('d-none') && !event.target.closest('.rfid-picker')) {
-                closeVisitorRfidDropdown();
-            }
-        });
-
-        visitorForm.addEventListener('reset', function () {
-            clearTimeout(visitorScanCommitTimer);
-            clearVisitorRfidWarning();
-            closeVisitorRfidDropdown();
-        });
-    </script>
-
     <script>
         const refreshIds = [
             'stat-verified', 'stat-visitors', 'stat-denied',
@@ -911,6 +602,42 @@
         }
 
         setInterval(refreshDashboard, 3000);   // every 3 seconds
+
+        document.addEventListener('click', async function (e) {
+            const btn = e.target.closest('.js-flag-mismatch');
+            if (!btn) return;
+
+            const msg = 'Flag this entry: tapped but the person did not match the RFID/photo?';
+            if (!confirm(msg)) return;
+
+            const reason = prompt('Reason (optional):', 'Tapped but did not match the person on the RFID/photo.');
+            if (reason === null) return;
+
+            const url = btn.getAttribute('data-flag-url');
+            const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+                || '{{ csrf_token() }}';
+
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': token,
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({ reason: reason }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    alert(data.error || data.message || 'Could not flag this entry.');
+                    return;
+                }
+                await refreshDashboard();
+            } catch (err) {
+                alert('Network error. Please try again.');
+            }
+        });
     </script>
 
 </body>

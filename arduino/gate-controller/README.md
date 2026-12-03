@@ -8,7 +8,7 @@ Firmware for the RFID gate: MFRC522 reader + buzzer + A7670C GSM modem + W5500 E
 2. Laravel checks enrollment, validity, and the entry log, then answers with a `beep` flag and (for a valid **time-in**) an SMS payload.
 3. The buzzer sounds **only** when `beep` is `true` (rejected/unknown card). Valid entries, time-outs, registration scans, and network failures are silent.
 4. If the answer contains `sms`, the A7670C sends that exact text to the student's phone number. Laravel does **not** call the UniSMS API for these device scans.
-5. Wi-Fi is tried first. If it is down or the POST fails, the same request is retried over the W5500 using the same `scan_id`, so Laravel replays the original decision instead of toggling the entry twice. Wi-Fi is retried again after 30 seconds.
+5. The W5500 is the only network interface. `scan_id` is still sent so a repeated request (e.g. a manual retry) replays the original decision instead of toggling the entry twice.
 
 Laravel request/response example:
 
@@ -59,21 +59,20 @@ Rejected scans answer `4xx` with `"beep": true` and no `sms`, so the modem never
 
 Notes:
 
-- On the UNO R4 WiFi, USB debug is `Serial`, GSM is `Serial1` on D0/D1, and Wi-Fi uses the board's internal link to the ESP32 — they do not fight over pins.
+- On the UNO R4 WiFi, USB debug is `Serial` and GSM is `Serial1` on D0/D1. Wi-Fi is not used by this sketch.
 - The A7670C is not 5 V tolerant. Use a logic-level shifter on both UART lines and a separate supply (the Arduino 5 V pin cannot deliver the transmit current spikes).
 - If your buzzer module triggers on LOW, change `BUZZER_ACTIVE_HIGH` to `false`.
 
 ## Setup
 
-1. Install Arduino IDE 2.x and the **Arduino UNO R4 Boards** core. `WiFiS3` comes with that core.
+1. Install Arduino IDE 2.x and the **Arduino UNO R4 Boards** core.
 2. In Library Manager install **Ethernet** (Arduino) and **MFRC522** (Miguel Balboa). No JSON library is required.
 3. Edit the settings at the top of `gate-controller.ino`:
-   - `WIFI_SSID`, `WIFI_PASSWORD`
    - `SERVER_HOST` and `SERVER_PORT` — must match the LAN address shown by `ops\start-sevs.vbs` / `APP_URL` in `.env` (default `192.168.100.13:8000`).
-   - `ethFixedIp` — pick an unused IP on the same subnet as the Laravel PC.
-   - `GSM_BAUD` if your A7670C was configured to something other than 115200.
+   - `ethFixedIp` — used only if DHCP fails; pick an unused IP on the same subnet as the Laravel PC.
+   - `GSM_BAUD` — the sketch also auto-detects common A7670C baud rates if AT does not answer.
 4. On the Windows PC run `ops\allow-lan-access.bat` as administrator so the Arduino can reach port 8000. Confirm `http://<SERVER_HOST>:8000/up` opens from another device on the LAN.
-5. Upload the sketch and open Serial Monitor at 115200. You should see the RC522 version, the Ethernet IP, Wi-Fi IP, and `[GSM] Registered on the network; SMS ready.`
+5. Upload the sketch and open Serial Monitor at 115200. You should see the RC522 version, the Ethernet IP, `[NET] Laravel port is reachable.`, and `[GSM] Registered on the network; SMS ready.`
 
 ## Laravel requirements
 
@@ -86,9 +85,11 @@ Notes:
 
 | Symptom | Check |
 |---|---|
-| `[NET] Wi-Fi unavailable` every time | SSID/password, 2.4 GHz network, or run `allow-lan-access.bat` on the PC |
-| Ethernet never used | Cable/link LED, CS/RST wiring, `ethFixedIp` conflicts with another device |
-| `[GSM] Modem did not answer AT` | Baud rate, TX/RX crossed correctly, level shifter, powered supply, common ground |
+| `[NET] Laravel port NOT reachable` | Wrong `SERVER_HOST`, Windows Firewall (`allow-lan-access.bat`), or Laravel not running on port 8000 |
+| `[HTTP] Cannot connect to ...` | Same as above — the W5500 could not open a TCP connection to the PC |
+| `[HTTP] Connected but no reply` | Laravel is listening but not answering; check `php artisan serve` window and `http://<host>:8000/up` |
+| `[NET] Ethernet link is down` | Cable/link LED, CS/RST wiring, `ethFixedIp`/DHCP conflict |
+| `[GSM] Modem did not answer AT` | TX/RX crossed correctly, level shifter, external ≥2 A supply, common ground, or change `GSM_BAUD` |
 | `[GSM] SIM not ready` | SIM inserted/unlocked, antenna connected |
 | `[GSM] Not registered on the network yet` | Wait for LTE coverage; the sketch retries at startup and skips SMS until registered |
 | Buzzer never sounds | `BUZZER_ACTIVE_HIGH` polarity, module IN pin, rejected-card test (unknown tag) |

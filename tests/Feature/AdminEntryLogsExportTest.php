@@ -80,7 +80,8 @@ class AdminEntryLogsExportTest extends TestCase
         ]);
 
         EntryLog::create([
-            'visitor_id' => $visitor->id,
+            'card_uid' => $visitor->rfid_tag,
+            'pass_type' => EntryLog::PASS_VISITOR,
             'date' => '2026-11-22',
             'time_in' => '10:15:00',
             'status' => 'granted',

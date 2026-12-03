@@ -42,12 +42,66 @@ class EntryLogController extends Controller
             ]);
 
         $sectionCounts = $this->countsFor();
+        $sectionFlaggedCounts = $this->flaggedCountsFor();
 
         return view('registrar.entry-logs', [
             'yearLevels' => $yearLevels,
             'sectionCounts' => $sectionCounts,
+            'sectionFlaggedCounts' => $sectionFlaggedCounts,
             'totalToday' => array_sum($sectionCounts),
         ]);
+    }
+
+    /**
+     * Display temporary pass logs for both student and visitor passes.
+     *
+     * Student passes live in their own table. Visitor passes remain in the
+     * visitors table. Both sets are joined to EntryLog by the scanned RFID tag,
+     * so registrar logs always reflect the guard dashboard's scans.
+     */
+    public function temporaryPassLogs(Request $request)
+    {
+        $search = trim((string) $request->query('q', ''));
+        $date = $request->query('date');
+
+        $baseQuery = EntryLog::query();
+
+        if ($request->filled('date')) {
+            $baseQuery->whereDate('date', $date);
+        }
+
+        $studentPasses = (clone $baseQuery)
+            ->where('pass_type', EntryLog::PASS_STUDENT_TEMPORARY)
+            ->whereHas('studentTemporaryPass', function ($query) use ($search) {
+                if ($search !== '') {
+                    $query->where('student_name', 'like', '%'.$search.'%');
+                }
+            })
+            ->with('studentTemporaryPass')
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->paginate(10, ['*'], 'student_page')
+            ->withQueryString();
+
+        $visitorPasses = (clone $baseQuery)
+            ->where('pass_type', EntryLog::PASS_VISITOR)
+            ->whereHas('visitor', function ($query) use ($search) {
+                if ($search !== '') {
+                    $query->where('visitor_name', 'like', '%'.$search.'%');
+                }
+            })
+            ->with('visitor')
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->paginate(10, ['*'], 'visitor_page')
+            ->withQueryString();
+
+        return view('registrar.temporary-pass-logs', compact(
+            'studentPasses',
+            'visitorPasses',
+            'search',
+            'date'
+        ));
     }
 
     /**
@@ -73,6 +127,10 @@ class EntryLogController extends Controller
 
         if ($request->filled('date')) {
             $query->whereDate('date', $date);
+        }
+
+        if ($request->boolean('flagged')) {
+            $query->where('photo_mismatch_flagged', true);
         }
 
         return response()->json($query->paginate(self::LOGS_PER_PAGE));
@@ -107,13 +165,18 @@ class EntryLogController extends Controller
             }
         }
 
-        $logs = EntryLog::query()
+        $query = EntryLog::query()
             ->where('student_id', $student->id)
             ->with('student:id,student_number,first_name,last_name,year_level,section')
             ->orderByDesc('date')
             ->orderByDesc('time_in')
-            ->orderByDesc('id')
-            ->paginate(self::LOGS_PER_PAGE);
+            ->orderByDesc('id');
+
+        if ($request->boolean('flagged')) {
+            $query->where('photo_mismatch_flagged', true);
+        }
+
+        $logs = $query->paginate(self::LOGS_PER_PAGE);
 
         return response()->json(array_merge($logs->toArray(), [
             'student' => [
@@ -132,9 +195,11 @@ class EntryLogController extends Controller
     {
         $date = $this->resolveDate($request);
         $counts = $this->countsFor($date);
+        $flaggedCounts = $this->flaggedCountsFor($date);
 
         return response()->json([
             'counts' => (object) $counts,
+            'flagged_counts' => (object) $flaggedCounts,
             'total' => array_sum($counts),
             'date' => $date,
             'is_today' => $date === today()->toDateString(),
@@ -151,6 +216,22 @@ class EntryLogController extends Controller
         return EntryLog::query()
             ->whereDate('date', $date ?? today()->toDateString())
             ->where('status', 'granted')
+            ->with('student:id,year_level,section')
+            ->get()
+            ->filter(fn ($log) => $log->student !== null)
+            ->groupBy(fn ($log) => $log->student->year_level.'|'.$log->student->section)
+            ->map(fn ($logs) => $logs->count())
+            ->all();
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function flaggedCountsFor(?string $date = null): array
+    {
+        return EntryLog::query()
+            ->whereDate('date', $date ?? today()->toDateString())
+            ->where('photo_mismatch_flagged', true)
             ->with('student:id,year_level,section')
             ->get()
             ->filter(fn ($log) => $log->student !== null)
@@ -177,6 +258,36 @@ class EntryLogController extends Controller
         }
 
         return today()->toDateString();
+    }
+
+    /**
+     * Flag a student entry log as photo mismatch (guard/registrar/admin/security).
+     */
+    public function flagPhotoMismatch(Request $request, EntryLog $entryLog)
+    {
+        if (! $entryLog->student_id) {
+            return response()->json(['error' => 'Only student entry logs can be flagged.'], 422);
+        }
+
+        $validated = $request->validate([
+            'reason' => 'nullable|string|max:1000',
+        ]);
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
+        if ($reason === '') {
+            $reason = 'Tapped but did not match the person on the RFID/photo.';
+        }
+
+        $entryLog->update([
+            'photo_mismatch_flagged' => true,
+            'photo_mismatch_reason' => $reason,
+            'photo_mismatch_flagged_at' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Entry flagged as photo mismatch.',
+            'log' => $entryLog->fresh(),
+        ]);
     }
 
     /**

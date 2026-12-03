@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\EntryLog;
 use App\Models\Student;
+use App\Models\StudentTemporaryPass;
 use App\Models\Visitor;
 use App\Services\UniSmsService;
 use Carbon\Carbon;
@@ -52,8 +53,8 @@ class RfidController extends Controller
         $student = Student::whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])->first();
 
         // A card tapped while a staff member is registering a student or a
-        // visitor is not a gate entry, so hand it to that form instead of the
-        // guard's live entry feed.
+        // temporary pass is not a gate entry, so hand it to that form instead of
+        // the guard's live entry feed.
         $registrationContext = $this->registrationContextActive();
 
         if ($registrationContext !== null) {
@@ -67,66 +68,40 @@ class RfidController extends Controller
         $today = $now->toDateString();
 
         if (! $student) {
-            // Removed visitors no longer own their old tag, so a scan of it is
-            // treated like any other unregistered card.
-            $visitor = Visitor::active()
-                ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
-                ->first();
+            $temporaryPass = $this->findActiveTemporaryPass($uid);
 
-            if ($visitor) {
-                $todayLog = EntryLog::where('visitor_id', $visitor->id)
-                    ->where('date', $today)
-                    ->where('status', 'granted')
-                    ->latest('id')
-                    ->first();
-
-                if ($todayLog) {
-                    if (is_null($todayLog->time_out)) {
-                        $todayLog->update([
-                            'time_out' => $now->format('H:i:s'),
-                        ]);
-                        $action = 'time_out';
-                    } else {
-                        $todayLog->update([
-                            'time_in' => $now->format('H:i:s'),
-                            'time_out' => null,
-                        ]);
-                        $action = 'time_in';
-                    }
-                } else {
-                    EntryLog::create([
-                        'visitor_id' => $visitor->id,
-                        'card_uid' => $uid,
-                        'date' => $today,
-                        'time_in' => $now->format('H:i:s'),
-                        'time_out' => null,
-                        'status' => 'granted',
-                    ]);
-                    $action = 'time_in';
-                }
-
-                return $this->rememberScanResponse($request, response()->json([
-                    'status' => 'success',
-                    'action' => $action,
-                    'student' => $visitor->visitor_name,
-                    'visitor' => true,
-                    'beep' => false,
-                ]));
+            if ($temporaryPass) {
+                return $this->rememberScanResponse(
+                    $request,
+                    $this->handleTemporaryPassScan($temporaryPass, $uid, $now, $today)
+                );
             }
 
-            return $this->rememberScanResponse($request, $this->reject($uid, 'unknown_card', 'Unregistered RFID tag detected', 404, $now, $today, null, 'unknown'));
+            return $this->rememberScanResponse(
+                $request,
+                $this->reject($uid, 'unknown_card', 'Unregistered RFID tag detected', 404, $now, $today, null, 'unknown')
+            );
         }
 
         if ($student->status !== 'Enrolled') {
-            return $this->rememberScanResponse($request, $this->reject($uid, 'enrollment_not_confirmed', 'Student is not enrolled for the current school year', 403, $now, $today, $student, 'denied'));
+            return $this->rememberScanResponse(
+                $request,
+                $this->reject($uid, 'enrollment_not_confirmed', 'Student is not enrolled for the current school year', 403, $now, $today, $student, 'denied')
+            );
         }
 
         if (! $student->enrollment_confirmed || $student->school_year !== Student::currentSchoolYear()) {
-            return $this->rememberScanResponse($request, $this->reject($uid, 'enrollment_not_confirmed', 'Enrollment is not confirmed for the current school year', 403, $now, $today, $student, 'denied'));
+            return $this->rememberScanResponse(
+                $request,
+                $this->reject($uid, 'enrollment_not_confirmed', 'Enrollment is not confirmed for the current school year', 403, $now, $today, $student, 'denied')
+            );
         }
 
         if ($student->valid_until && Carbon::parse($student->valid_until)->lt(today())) {
-            return $this->rememberScanResponse($request, $this->reject($uid, 'expired_card', 'This temporary/visitor card has expired', 403, $now, $today, $student, 'expired'));
+            return $this->rememberScanResponse(
+                $request,
+                $this->reject($uid, 'expired_card', 'This temporary/visitor card has expired', 403, $now, $today, $student, 'expired')
+            );
         }
 
         $todayLog = EntryLog::where('student_id', $student->id)
@@ -186,8 +161,6 @@ class RfidController extends Controller
 
     public function latest(): JsonResponse
     {
-        // The guard's live entry feed is backed by EntryLog, so the registrar
-        // reads the newest scan from the same source instead of a second store.
         $log = EntryLog::whereDate('date', today())
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
@@ -205,6 +178,8 @@ class RfidController extends Controller
 
             if ($student) {
                 $owner = trim($student->first_name.' '.$student->last_name);
+            } else {
+                $owner = $this->temporaryPassOwnerName($cardUid);
             }
         }
 
@@ -216,35 +191,21 @@ class RfidController extends Controller
         ]);
     }
 
-    /**
-     * Arm registration scan mode from the registrar's Add Student modal.
-     * While armed, taps are captured for enrollment instead of logged as entries.
-     */
     public function beginRegistration(): JsonResponse
     {
         return $this->beginRegistrationScan(self::CONTEXT_REGISTRAR);
     }
 
-    /**
-     * Disarm registration scan mode (e.g. the registrar closed the modal).
-     */
     public function endRegistration(): JsonResponse
     {
         return $this->endRegistrationScan(self::CONTEXT_REGISTRAR);
     }
 
-    /**
-     * Return the last card captured while registration scan mode was active.
-     */
     public function latestRegistrationScan(): JsonResponse
     {
         return $this->latestRegistrationScanFor(self::CONTEXT_REGISTRAR);
     }
 
-    /**
-     * Arm scan mode from the guard's Register Visitor form. While armed,
-     * taps are captured for the visitor pass instead of the live entry feed.
-     */
     public function beginVisitorRegistration(): JsonResponse
     {
         return $this->beginRegistrationScan(self::CONTEXT_VISITOR);
@@ -258,6 +219,95 @@ class RfidController extends Controller
     public function latestVisitorRegistrationScan(): JsonResponse
     {
         return $this->latestRegistrationScanFor(self::CONTEXT_VISITOR);
+    }
+
+    private function handleTemporaryPassScan(
+        StudentTemporaryPass|Visitor $temporaryPass,
+        string $uid,
+        CarbonInterface $now,
+        string $today
+    ): JsonResponse {
+        $passType = $temporaryPass instanceof Visitor
+            ? EntryLog::PASS_VISITOR
+            : EntryLog::PASS_STUDENT_TEMPORARY;
+
+        $todayLog = EntryLog::whereRaw("UPPER(REPLACE(card_uid, ' ', '')) = ?", [$uid])
+            ->where('pass_type', $passType)
+            ->where('date', $today)
+            ->where('status', 'granted')
+            ->latest('id')
+            ->first();
+
+        if ($todayLog) {
+            if (is_null($todayLog->time_out)) {
+                $todayLog->update([
+                    'time_out' => $now->format('H:i:s'),
+                ]);
+
+                // A temporary pass ends when the holder taps out, so release the
+                // RFID tag for another pass to use.
+                $temporaryPass->update(['removed_at' => $now]);
+
+                $action = 'time_out';
+            } else {
+                $todayLog->update([
+                    'time_in' => $now->format('H:i:s'),
+                    'time_out' => null,
+                ]);
+                $action = 'time_in';
+            }
+        } else {
+            EntryLog::create([
+                'card_uid' => $uid,
+                'pass_type' => $passType,
+                'date' => $today,
+                'time_in' => $now->format('H:i:s'),
+                'time_out' => null,
+                'status' => 'granted',
+            ]);
+            $action = 'time_in';
+        }
+
+        $isVisitor = $temporaryPass instanceof Visitor;
+
+        return response()->json([
+            'status' => 'success',
+            'action' => $action,
+            'student' => $isVisitor ? $temporaryPass->visitor_name : $temporaryPass->student_name,
+            'visitor' => $isVisitor,
+            'temporary_pass' => ! $isVisitor,
+            'beep' => false,
+        ]);
+    }
+
+    private function findActiveTemporaryPass(string $uid): StudentTemporaryPass|Visitor|null
+    {
+        $studentPass = StudentTemporaryPass::active()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->first();
+
+        if ($studentPass) {
+            return $studentPass;
+        }
+
+        return Visitor::active()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->first();
+    }
+
+    private function temporaryPassOwnerName(string $uid): ?string
+    {
+        $studentPass = StudentTemporaryPass::query()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->first();
+
+        if ($studentPass) {
+            return $studentPass->student_name;
+        }
+
+        return Visitor::query()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->value('visitor_name');
     }
 
     private function beginRegistrationScan(string $context): JsonResponse
@@ -315,14 +365,12 @@ class RfidController extends Controller
 
         $owner = $student ? trim($student->first_name.' '.$student->last_name) : null;
 
-        // For visitor passes, warn when the tag already belongs to an active
-        // visitor. Tags from removed visitors are reusable.
         if ($owner === null && $context === self::CONTEXT_VISITOR) {
-            $visitor = Visitor::active()
-                ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
-                ->first();
+            $temporaryPass = $this->findActiveTemporaryPass($uid);
 
-            $owner = $visitor?->visitor_name;
+            $owner = $temporaryPass instanceof Visitor
+                ? $temporaryPass->visitor_name
+                : $temporaryPass?->student_name;
         }
 
         $scan = [
@@ -345,10 +393,6 @@ class RfidController extends Controller
         ]);
     }
 
-    /**
-     * Replay the original answer when a device retries the same tap (for
-     * example after Wi-Fi drops and the request goes out again over Ethernet).
-     */
     private function cachedScanResponse(Request $request): ?JsonResponse
     {
         $cached = Cache::get($this->scanCacheKey($request));

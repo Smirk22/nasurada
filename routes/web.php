@@ -82,6 +82,7 @@ Route::middleware(['auth', 'role:SuperAdmin'])->prefix('superadmin')->name('supe
 Route::middleware(['auth', 'role:SuperAdmin,Admin,Registrar'])->group(function () {
     Route::get('/rdashboard', [RegistrarController::class, 'dashboard'])->name('rdashboard');
     Route::get('/registrar/students', [RegistrarController::class, 'students'])->name('registrar.students');
+    Route::get('/registrar/temporary-pass-logs', [EntryLogController::class, 'temporaryPassLogs'])->name('registrar.temporary-pass-logs');
     Route::get('/registrar/students/export', [RegistrarController::class, 'exportStudents'])->name('registrar.students.export');
     Route::get('/registrar/reports/export', [RegistrarController::class, 'exportReports'])->name('registrar.reports.export');
     Route::post('/registrar/students', [RegistrarController::class, 'store'])->name('registrar.students.store');
@@ -103,15 +104,17 @@ Route::middleware(['auth', 'role:Admin,Registrar,Security'])->group(function () 
     Route::get('/registrar/entry-logs/student', [EntryLogController::class, 'getByStudentNumber'])->name('entry-logs.getByStudentNumber');
     Route::get('/registrar/entry-logs/section/{section}', [EntryLogController::class, 'getBySection'])->name('entry-logs.getBySection');
     Route::post('/registrar/entry-logs', [EntryLogController::class, 'store'])->name('entry-logs.store');
+    Route::post('/registrar/entry-logs/{entryLog}/flag-photo-mismatch', [EntryLogController::class, 'flagPhotoMismatch'])->name('entry-logs.flagPhotoMismatch');
 });
 
 // Guard Routes (security and admin)
 Route::middleware(['auth', 'role:Admin,Security'])->prefix('Security')->group(function () {
     Route::get('/dashboard', [GuardController::class, 'dashboard'])->name('guard.dashboard');
     Route::post('/visitor', [GuardController::class, 'visitorStore'])->name('guard.visitor.store');
-    Route::post('/temporary-pass', [GuardController::class, 'visitorStore'])->name('guard.temporary-pass.store');
+    Route::post('/student-temporary-pass', [GuardController::class, 'studentTemporaryPassStore'])->name('guard.student-temporary-pass.store');
+    Route::post('/temporary-pass', [GuardController::class, 'studentTemporaryPassStore'])->name('guard.temporary-pass.store');
+    Route::get('/visitor-temporary-pass', [GuardController::class, 'visitorTemporaryPass'])->name('guard.visitor-temporary-pass.index');
     Route::get('/visitors', [GuardController::class, 'visitors'])->name('guard.visitors.index');
-    Route::get('/visitor-logs', [GuardController::class, 'visitorLogs'])->name('guard.visitor-logs.index');
     Route::delete('/visitors/{visitor}', [GuardController::class, 'visitorDestroy'])->name('guard.visitors.destroy');
     Route::get('/kiosk', [GuardController::class, 'kiosk'])->name('guard.kiosk');
     Route::get('/kiosk/latest', [GuardController::class, 'latestScan'])->name('guard.kiosk.latest');
