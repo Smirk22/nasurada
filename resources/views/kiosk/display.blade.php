@@ -206,6 +206,9 @@
             } else if (scan.reason === 'enrollment_not_confirmed') {
                 $('action').textContent = 'NOT ALLOWED';
                 $('message').textContent = 'Enrollment is not confirmed for the current school year.';
+            } else if (scan.reason === 'daily_limit_reached') {
+                $('action').textContent = 'DAILY LIMIT REACHED';
+                $('message').textContent = 'This ID already has a time-in and time-out today.';
             } else {
                 $('action').textContent = 'NOT ALLOWED';
                 $('message').textContent = 'Please proceed to the registrar\'s office.';

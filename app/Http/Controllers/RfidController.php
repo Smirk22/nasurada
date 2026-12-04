@@ -117,11 +117,22 @@ class RfidController extends Controller
                 ]);
                 $action = 'time_out';
             } else {
-                $todayLog->update([
-                    'time_in' => $now->format('H:i:s'),
-                    'time_out' => null,
-                ]);
-                $action = 'time_in';
+                // A valid card is allowed one time-in and one time-out per day.
+                // Once both are recorded, any further tap is rejected.
+                return $this->rememberScanResponse(
+                    $request,
+                    $this->reject(
+                        $uid,
+                        'daily_limit_reached',
+                        'This RFID tag already has a time-in and time-out today',
+                        429,
+                        $now,
+                        $today,
+                        $student,
+                        'denied',
+                        false
+                    )
+                );
             }
         } else {
             EntryLog::create([
@@ -142,6 +153,12 @@ class RfidController extends Controller
                 $sms = $this->uniSms->buildDeviceEntryNotification($student);
             } else {
                 $this->uniSms->sendEntryNotification($student);
+            }
+        } elseif ($action === 'time_out') {
+            if ($smsChannel === 'gsm') {
+                $sms = $this->uniSms->buildDeviceExitNotification($student);
+            } else {
+                $this->uniSms->sendExitNotification($student);
             }
         }
 
@@ -431,16 +448,25 @@ class RfidController extends Controller
         CarbonInterface $now,
         string $today,
         ?Student $student = null,
-        string $logStatus = 'denied'
+        string $logStatus = 'denied',
+        bool $persist = true
     ): JsonResponse {
-        EntryLog::create([
+        $attributes = [
             'student_id' => $student?->id,
             'card_uid' => $uid,
             'date' => $today,
             'time_in' => $now->format('H:i:s'),
             'status' => $logStatus,
             'reason' => $reason,
-        ]);
+        ];
+
+        if ($persist) {
+            EntryLog::create($attributes);
+        } else {
+            // Repeat taps are shown on the kiosk/live feed only; they must not
+            // add another row to the entry logs.
+            EntryLog::rememberEphemeralScan($attributes);
+        }
 
         $name = $student
             ? $student->first_name.' '.$student->last_name

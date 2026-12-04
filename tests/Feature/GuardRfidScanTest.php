@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Student;
 use App\Models\User;
 use App\Models\Visitor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -104,5 +105,46 @@ class GuardRfidScanTest extends TestCase
             ->getJson('/Security/rfid/scan-latest')
             ->assertOk()
             ->assertJsonPath('uid', 'GUARD1');
+    }
+
+    public function test_repeat_tap_limit_reached_shows_on_kiosk_without_adding_an_entry_log(): void
+    {
+        Student::create([
+            'student_number' => 'LIMIT-0001',
+            'first_name' => 'Ana',
+            'last_name' => 'Reyes',
+            'year_level' => 1,
+            'section' => 'S1A',
+            'rfid_tag' => 'LIMIT1',
+            'phone_number' => '09171234567',
+            'status' => 'Enrolled',
+            'enrollment_confirmed' => true,
+            'school_year' => Student::currentSchoolYear(),
+        ]);
+
+        $this->postJson('/api/rfid-scan', ['uid' => 'LIMIT1', 'sms_channel' => 'gsm'])->assertOk();
+        $this->postJson('/api/rfid-scan', ['uid' => 'LIMIT1', 'sms_channel' => 'gsm'])->assertOk();
+
+        $this->postJson('/api/rfid-scan', ['uid' => 'LIMIT1', 'sms_channel' => 'gsm'])
+            ->assertStatus(429)
+            ->assertJsonPath('reason', 'daily_limit_reached');
+
+        // The repeat tap is not persisted, so only the time-in/time-out row remains.
+        $this->assertDatabaseCount('entry_logs', 1);
+
+        $guard = $this->guard();
+
+        $this->actingAs($guard)
+            ->getJson('/Security/kiosk/latest')
+            ->assertOk()
+            ->assertJsonPath('scan.reason', 'daily_limit_reached')
+            ->assertJsonPath('scan.result', 'denied')
+            ->assertJsonPath('scan.name', 'Ana Reyes');
+
+        $this->actingAs($guard)
+            ->get('/Security/dashboard')
+            ->assertOk()
+            ->assertSee('Ana Reyes')
+            ->assertSee('Tap Limit Reached');
     }
 }

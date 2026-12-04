@@ -13,11 +13,77 @@ class UniSmsService
 {
     /**
      * Send an "entered premises" text to the student's registered number.
+     */
+    public function sendEntryNotification(Student $student): bool
+    {
+        $now = now();
+
+        return $this->sendNotification($student, sprintf(
+            'Dear Parent/Guardian, %s %s has entered the school premises at %s on %s.',
+            $student->first_name,
+            $student->last_name,
+            $now->format('g:i A'),
+            $now->format('F j, Y')
+        ), 'entry');
+    }
+
+    /**
+     * Send a "left premises" text to the student's registered number.
+     */
+    public function sendExitNotification(Student $student): bool
+    {
+        $now = now();
+
+        return $this->sendNotification($student, sprintf(
+            'Dear Parent/Guardian, %s %s has left the school premises at %s on %s.',
+            $student->first_name,
+            $student->last_name,
+            $now->format('g:i A'),
+            $now->format('F j, Y')
+        ), 'exit');
+    }
+
+    /**
+     * Build the entry SMS payload a gate controller should send through its own
+     * GSM modem. No API key is needed because the Arduino does the sending.
      *
+     * @return array{student_id: int, phone: string, to: string, message: string}|null
+     */
+    public function buildDeviceEntryNotification(Student $student): ?array
+    {
+        $now = now();
+
+        return $this->buildDeviceNotification($student, sprintf(
+            'Hi %s, your RFID was scanned at %s on %s. Entry granted.',
+            $student->first_name,
+            $now->format('g:i A'),
+            $now->format('F j, Y')
+        ));
+    }
+
+    /**
+     * Build the exit SMS payload a gate controller should send through its own
+     * GSM modem.
+     *
+     * @return array{student_id: int, phone: string, to: string, message: string}|null
+     */
+    public function buildDeviceExitNotification(Student $student): ?array
+    {
+        $now = now();
+
+        return $this->buildDeviceNotification($student, sprintf(
+            'Hi %s, your RFID was scanned at %s on %s. Exit recorded.',
+            $student->first_name,
+            $now->format('g:i A'),
+            $now->format('F j, Y')
+        ));
+    }
+
+    /**
      * Failures are logged but never bubble up, so an SMS problem can never
      * block an RFID gate scan.
      */
-    public function sendEntryNotification(Student $student): bool
+    private function sendNotification(Student $student, string $message, string $type): bool
     {
         $recipient = $this->normalizeRecipient((string) $student->phone_number);
 
@@ -28,19 +94,12 @@ class UniSmsService
         $key = (string) config('services.unisms.key');
 
         if (trim($key) === '') {
-            Log::warning('UniSMS secret key is not configured; skipping entry notification.');
+            Log::warning("UniSMS secret key is not configured; skipping {$type} notification.");
 
             return false;
         }
 
         $now = now();
-        $message = sprintf(
-            'Dear Parent/Guardian, %s %s has entered the school premises at %s on %s.',
-            $student->first_name,
-            $student->last_name,
-            $now->format('g:i A'),
-            $now->format('F j, Y')
-        );
 
         try {
             (new UniSms($key))
@@ -70,7 +129,7 @@ class UniSmsService
 
             return true;
         } catch (ApiException $exception) {
-            Log::warning('UniSMS entry notification rejected by the API.', [
+            Log::warning("UniSMS {$type} notification rejected by the API.", [
                 'student_id' => $student->id,
                 'recipient' => $recipient,
                 'sender' => config('services.unisms.sender'),
@@ -80,7 +139,7 @@ class UniSmsService
 
             return false;
         } catch (Throwable $exception) {
-            Log::warning('UniSMS entry notification failed.', [
+            Log::warning("UniSMS {$type} notification failed.", [
                 'student_id' => $student->id,
                 'recipient' => $recipient,
                 'error' => $exception->getMessage(),
@@ -91,12 +150,9 @@ class UniSmsService
     }
 
     /**
-     * Build the SMS payload a gate controller should send through its own GSM
-     * modem. No API key is needed because the Arduino does the actual sending.
-     *
      * @return array{student_id: int, phone: string, to: string, message: string}|null
      */
-    public function buildDeviceEntryNotification(Student $student): ?array
+    private function buildDeviceNotification(Student $student, string $message): ?array
     {
         $recipient = $this->normalizeRecipient((string) $student->phone_number);
 
@@ -104,19 +160,12 @@ class UniSmsService
             return null;
         }
 
-        $now = now();
-
         return [
             'student_id' => $student->id,
             'phone' => $recipient,
             // "to" keeps older gate-controller firmware compatible.
             'to' => $recipient,
-            'message' => sprintf(
-                'Hi %s, your RFID was scanned at %s on %s. Entry granted.',
-                $student->first_name,
-                $now->format('g:i A'),
-                $now->format('F j, Y')
-            ),
+            'message' => $message,
         ];
     }
 

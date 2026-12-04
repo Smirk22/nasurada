@@ -28,7 +28,10 @@ class GuardController extends Controller
 
         $today = today();
 
-        // Live feed: Show today's last scanned cards (unique per owner/log)
+        // Live feed: Show today's last scanned cards (unique per owner/log).
+        // Ephemeral scans (e.g. repeat taps that hit the daily limit) are
+        // shown here on the fly even though they are never written to the
+        // entry_logs table.
         $feedPerPage = 10;
         $feedPage = max(1, (int) $request->query('feed_page', 1));
         $feedLogs = EntryLog::whereDate('date', $today)
@@ -36,6 +39,19 @@ class GuardController extends Controller
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->get()
+            ->concat(array_map(
+                fn ($scan) => EntryLog::fromEphemeralScan($scan),
+                EntryLog::ephemeralScans()
+            ))
+            ->sortByDesc(function ($item) {
+                $timestamp = $item->exists
+                    ? ($item->updated_at?->timestamp ?? 0)
+                    : ($item->ephemeral_updated_at_ts ?? 0);
+
+                // On a tie, prefer the ephemeral scan so the newest tap wins.
+                return $timestamp * 10 + ($item->exists ? 0 : 1);
+            })
+            ->values()
             ->unique(function ($item) {
                 return $item->student_id ? 'student_'.$item->student_id : 'log_'.$item->id;
             })
@@ -146,6 +162,15 @@ class GuardController extends Controller
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->first();
+
+        // Repeat taps that are not persisted still need to reach the kiosk.
+        $ephemeralScan = collect(EntryLog::ephemeralScans())
+            ->sortByDesc('updated_at_ts')
+            ->first();
+
+        if ($ephemeralScan && (! $log || ($ephemeralScan['updated_at_ts'] ?? 0) >= $log->updated_at->timestamp)) {
+            $log = EntryLog::fromEphemeralScan($ephemeralScan);
+        }
 
         if (! $log) {
             return response()->json(['scan' => null]);
