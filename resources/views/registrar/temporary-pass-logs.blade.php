@@ -314,5 +314,7 @@
     </div>
 
     <script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+    @include('partials.idle-logout')
+
 </body>
 </html>

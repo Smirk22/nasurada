@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\EntryLog;
+use App\Models\Setting;
 use App\Models\Student;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -21,21 +23,24 @@ class RegistrarController extends Controller
     private const STUDENTS_PER_PAGE = 25;
 
     /**
-     * Allowed sections for each year level.
+     * Default allowed sections for each year level.
      *
      * @var array<int, array<int, string>>
      */
-    private const SECTIONS_BY_YEAR = [
+    private const DEFAULT_SECTIONS_BY_YEAR = [
         1 => ['S1A1', 'S1B1', 'S1C1'],
         2 => ['S3B1', 'S3C1'],
         3 => ['S5B2', 'S5C2'],
         4 => ['S7C3', 'S7C4'],
     ];
 
+    private const SECTIONS_SETTING_KEY = 'student_sections_by_year';
+
     public function dashboard()
     {
         $totalStudents = Student::count();
-        $sections = collect(self::SECTIONS_BY_YEAR)->flatten()->all();
+        $sectionsByYear = $this->sectionsByYear();
+        $sections = collect($sectionsByYear)->flatten()->all();
         $entriesToday = EntryLog::whereDate('date', today())
             ->where('status', 'granted')
             ->count();
@@ -78,7 +83,18 @@ class RegistrarController extends Controller
             // logs, not in the Registrar's recent student activity.
             ->whereRaw("LOWER(COALESCE(role, '')) NOT IN (?, ?)", ['admin', 'superadmin'])
             ->latest()
-            ->take(10)
+            ->paginate(10, ['*'], 'activity_page')
+            ->withQueryString();
+
+        // Students who timed in today but have not timed out yet.
+        $notTimedOutToday = EntryLog::query()
+            ->whereDate('date', today())
+            ->where('status', 'granted')
+            ->whereNotNull('time_in')
+            ->whereNull('time_out')
+            ->whereNotNull('student_id')
+            ->with('student:id,student_number,first_name,last_name,year_level,section')
+            ->orderByDesc('time_in')
             ->get();
 
         return view('rdashboard', compact(
@@ -88,7 +104,8 @@ class RegistrarController extends Controller
             'sectionBreakdown',
             'entrySummaryToday',
             'enrollmentStatus',
-            'recentActivities'
+            'recentActivities',
+            'notTimedOutToday'
         ));
     }
 
@@ -117,12 +134,14 @@ class RegistrarController extends Controller
             ->value('student_number');
 
         $totalStudents = Student::count();
+        $sectionsByYear = $this->sectionsByYear();
 
         return view('registrar.students', compact(
             'students',
             'assignedRfidOwners',
             'latestStudentNumber',
-            'totalStudents'
+            'totalStudents',
+            'sectionsByYear'
         ));
     }
 
@@ -204,84 +223,83 @@ class RegistrarController extends Controller
     }
 
     /**
-     * Download a grouped CSV report of the student records, honouring the
-     * same section filter used by the student list and records export.
+     * Download a student report as an Excel-compatible file, using the same
+     * format as the student records export and honouring the section filter.
      */
     public function exportReports(Request $request): StreamedResponse
     {
-        $generatedAt = now();
-        $query = $this->filteredStudents($request);
+        $query = $this->filteredStudents($request)
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->orderBy('id');
 
         $section = $request->input('section');
         $scope = $section && $section !== 'All Sections' ? (string) $section : 'All Sections';
+        $count = (clone $query)->count();
 
-        $totalStudents = (clone $query)->count();
-        $confirmedStudents = (clone $query)->where('enrollment_confirmed', true)->count();
-        $studentsWithRfid = (clone $query)
-            ->whereNotNull('rfid_tag')
-            ->where('rfid_tag', '!=', '')
-            ->count();
-
-        $statusCounts = (clone $query)
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
-
-        $sectionBreakdown = (clone $query)
-            ->selectRaw('year_level, section, COUNT(*) as total')
-            ->whereNotNull('section')
-            ->where('section', '<>', '')
-            ->groupBy('year_level', 'section')
-            ->orderBy('year_level')
-            ->orderBy('section')
-            ->get();
-
-        $cardTypeCounts = (clone $query)
-            ->selectRaw('card_type, COUNT(*) as total')
-            ->groupBy('card_type')
-            ->pluck('total', 'card_type');
-
-        $rows = [
-            ['Generated At', $generatedAt->format('Y-m-d H:i:s')],
-            ['Scope', $scope],
-            [],
-            ['Enrollment Summary'],
-            ['Metric', 'Students'],
-            ['Total Students', $totalStudents],
-            ['Enrollment Confirmed', $confirmedStudents],
-            ['Enrollment Not Confirmed', $totalStudents - $confirmedStudents],
-        ];
-
-        foreach ($statusCounts as $status => $count) {
-            $rows[] = ['Status: '.($status ?: 'Unspecified'), $count];
-        }
-
-        $rows[] = [];
-        $rows[] = ['Students by Year and Section'];
-        $rows[] = ['Year Level', 'Section', 'Students'];
-
-        foreach ($sectionBreakdown as $breakdown) {
-            $rows[] = [$breakdown->year_level, $breakdown->section, $breakdown->total];
-        }
-
-        $rows[] = [];
-        $rows[] = ['RFID and Access Card Summary'];
-        $rows[] = ['Metric', 'Students'];
-        $rows[] = ['Total Students', $totalStudents];
-        $rows[] = ['With Registered RFID', $studentsWithRfid];
-        $rows[] = ['Without Registered RFID', $totalStudents - $studentsWithRfid];
-
-        foreach ($cardTypeCounts as $cardType => $count) {
-            $rows[] = ['Card Type: '.($cardType ?: 'Unspecified'), $count];
-        }
-
-        return $this->streamCsv(
-            'student_reports_'.$generatedAt->format('Ymd_His').'.csv',
-            ['IETI SEVS - STUDENT REPORTS'],
-            $rows,
+        ActivityLog::log(
             'Exported Student Reports',
-            "Downloaded the student records report for {$scope} as a CSV file."
+            "Downloaded the student records report for {$scope} as an Excel file ({$count} record(s))."
         );
+
+        $filename = 'student_reports_'.now()->format('Ymd_His').'.xls';
+
+        return response()->streamDownload(function () use ($query) {
+            $escape = static function (string|int|float|null $value): string {
+                return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
+            };
+
+            echo "\xEF\xBB\xBF"; // UTF-8 BOM for Excel
+            echo '<table border="1"><thead><tr>';
+
+            foreach ([
+                'Student Number',
+                'First Name',
+                'Last Name',
+                'Course',
+                'Year Level',
+                'Section',
+                'Phone Number',
+                'RFID Tag',
+                'Status',
+                'School Year',
+                'Enrollment Confirmed',
+                'Card Type',
+                'Valid Until',
+                'Photo',
+                'Registered',
+                'Updated',
+            ] as $heading) {
+                echo '<th>'.$escape($heading).'</th>';
+            }
+
+            echo '</tr></thead><tbody>';
+
+            $query->chunk(500, function ($students) use ($escape) {
+                foreach ($students as $student) {
+                    echo '<tr>';
+                    echo '<td style="mso-number-format:\@">'.$escape($student->student_number).'</td>';
+                    echo '<td>'.$escape($student->first_name).'</td>';
+                    echo '<td>'.$escape($student->last_name).'</td>';
+                    echo '<td>'.$escape($student->course).'</td>';
+                    echo '<td>'.$escape($student->year_level).'</td>';
+                    echo '<td>'.$escape($student->section).'</td>';
+                    echo '<td style="mso-number-format:\@">'.$escape($student->phone_number).'</td>';
+                    echo '<td style="mso-number-format:\@">'.$escape($student->rfid_tag).'</td>';
+                    echo '<td>'.$escape($student->status).'</td>';
+                    echo '<td>'.$escape($student->school_year).'</td>';
+                    echo '<td>'.$escape($student->enrollment_confirmed ? 'Yes' : 'No').'</td>';
+                    echo '<td>'.$escape($student->card_type).'</td>';
+                    echo '<td>'.$escape($student->valid_until).'</td>';
+                    echo '<td>'.$escape($student->photo).'</td>';
+                    echo '<td>'.$escape($student->created_at?->format('M j, Y g:i A')).'</td>';
+                    echo '<td>'.$escape($student->updated_at?->format('M j, Y g:i A')).'</td>';
+                    echo '</tr>';
+                }
+            });
+
+            echo '</tbody></table>';
+        }, $filename, ['Content-Type' => 'application/vnd.ms-excel; charset=UTF-8']);
     }
 
     /**
@@ -370,8 +388,14 @@ class RegistrarController extends Controller
             // First Name - Letters only, no numbers or special characters
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
 
+            // Middle Name - Optional, letters only
+            'middle_name' => 'nullable|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+
             // Last Name - Letters only, no numbers or special characters
             'last_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+
+            // Suffix - Optional (Jr., Sr., III, etc.)
+            'suffix' => 'nullable|string|max:20|regex:/^[a-zA-Z0-9.\s-]+$/',
 
             // Course - Only BSIT allowed (pilot program)
             'course' => 'required|in:BSIT',
@@ -391,7 +415,9 @@ class RegistrarController extends Controller
             'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
             'last_name.regex' => 'Last Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'suffix.regex' => 'Suffix may contain letters, numbers, spaces, dots, and hyphens only.',
             'course.in' => 'Only BSIT course is available for this pilot program.',
             'year_level.in' => 'Year Level must be between 1st and 4th year.',
             'section.in' => 'Selected section is not valid for the chosen year level.',
@@ -422,7 +448,9 @@ class RegistrarController extends Controller
         $validated = $request->validate([
             'student_number' => 'required|unique:students,student_number,'.$student->id.'|regex:/^[A-Z]{3}\d{8}$/',
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+            'middle_name' => 'nullable|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'last_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+            'suffix' => 'nullable|string|max:20|regex:/^[a-zA-Z0-9.\s-]+$/',
             'course' => 'required|in:BSIT',
             'year_level' => 'required|integer|in:1,2,3,4',
             'section' => ['required', 'string', Rule::in($this->sectionsForYear($request->input('year_level')))],
@@ -433,7 +461,9 @@ class RegistrarController extends Controller
             'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
             'last_name.regex' => 'Last Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'suffix.regex' => 'Suffix may contain letters, numbers, spaces, dots, and hyphens only.',
             'course.in' => 'Only BSIT course is available for this pilot program.',
             'year_level.in' => 'Year Level must be between 1st and 4th year.',
             'section.in' => 'Selected section is not valid for the chosen year level.',
@@ -533,7 +563,69 @@ class RegistrarController extends Controller
     private function sectionsForYear(mixed $yearLevel): array
     {
         $year = (int) $yearLevel;
+        $sections = $this->sectionsByYear();
 
-        return self::SECTIONS_BY_YEAR[$year] ?? [];
+        return $sections[$year] ?? [];
+    }
+
+    /**
+     * @return array<int, array<int, string>>
+     */
+    private function sectionsByYear(): array
+    {
+        $stored = Setting::value(self::SECTIONS_SETTING_KEY);
+        $decoded = is_string($stored) && $stored !== '' ? json_decode($stored, true) : null;
+
+        $sections = self::DEFAULT_SECTIONS_BY_YEAR;
+
+        if (is_array($decoded)) {
+            foreach (self::DEFAULT_SECTIONS_BY_YEAR as $year => $defaults) {
+                $custom = $decoded[$year] ?? $decoded[(string) $year] ?? [];
+                if (! is_array($custom)) {
+                    $custom = [];
+                }
+
+                $merged = array_merge($defaults, array_values(array_filter($custom, 'is_string')));
+                $merged = array_values(array_unique(array_map(static fn ($value) => trim($value), $merged)));
+                $merged = array_values(array_filter($merged, static fn ($value) => $value !== ''));
+
+                $sections[$year] = $merged;
+            }
+        }
+
+        return $sections;
+    }
+
+    public function storeSection(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'year_level' => 'required|integer|in:1,2,3,4',
+            'section' => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9-]+$/'],
+        ], [
+            'section.regex' => 'Section may contain letters, numbers, and hyphens only.',
+        ]);
+
+        $year = (int) $validated['year_level'];
+        $section = strtoupper(trim($validated['section']));
+        $sectionsByYear = $this->sectionsByYear();
+
+        if (! in_array($section, $sectionsByYear[$year] ?? [], true)) {
+            $sectionsByYear[$year][] = $section;
+            $sectionsByYear[$year] = array_values(array_unique($sectionsByYear[$year]));
+            Setting::put(self::SECTIONS_SETTING_KEY, json_encode($sectionsByYear));
+
+            ActivityLog::log(
+                'Added Section',
+                "Added section {$section} to Year {$year}."
+            );
+        }
+
+        return response()->json([
+            'ok' => true,
+            'year_level' => $year,
+            'section' => $section,
+            'sections' => array_values($sectionsByYear[$year] ?? []),
+            'sections_by_year' => $sectionsByYear,
+        ]);
     }
 }

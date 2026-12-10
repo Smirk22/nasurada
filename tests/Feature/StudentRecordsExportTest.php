@@ -64,7 +64,7 @@ class StudentRecordsExportTest extends TestCase
             ->assertSee('value="S3B1"', false)
             ->assertSee('value="S7C4"', false)
             ->assertSee(route('registrar.students.export'), false)
-            ->assertSee('Export Reports (CSV)')
+            ->assertSee('Export Reports (Excel)')
             ->assertSee(route('registrar.reports.export'), false);
     }
 
@@ -88,7 +88,7 @@ class StudentRecordsExportTest extends TestCase
         $this->assertStringContainsString('ENG12345678', $content);
     }
 
-    public function test_registrar_can_download_reports_as_csv(): void
+    public function test_registrar_can_download_reports_as_excel_with_same_format_as_student_records(): void
     {
         $this->createStudents();
 
@@ -99,34 +99,34 @@ class StudentRecordsExportTest extends TestCase
 
         $disposition = (string) $response->headers->get('content-disposition');
         $this->assertStringContainsString('student_reports_', $disposition);
-        $this->assertStringContainsString('.csv', $disposition);
-        $this->assertStringContainsString('text/csv', (string) $response->headers->get('content-type'));
+        $this->assertStringContainsString('.xls', $disposition);
+        $this->assertStringContainsString('application/vnd.ms-excel', (string) $response->headers->get('content-type'));
 
         $content = $response->streamedContent();
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
 
-        $lines = array_values(array_filter(
-            preg_split('/\r\n|\r|\n/', $content) ?: [],
-            fn (string $line) => trim($line) !== ''
-        ));
-        $lines[0] = preg_replace('/^\xEF\xBB\xBF/', '', $lines[0]);
-        $rows = array_map(fn (string $line) => str_getcsv($line), $lines);
+        $this->assertStringContainsString('<table border="1"><thead><tr>', $content);
+        $this->assertStringContainsString('<th>Student Number</th>', $content);
+        $this->assertStringContainsString('<th>First Name</th>', $content);
+        $this->assertStringContainsString('<th>Last Name</th>', $content);
+        $this->assertStringContainsString('<th>Course</th>', $content);
+        $this->assertStringContainsString('<th>Year Level</th>', $content);
+        $this->assertStringContainsString('<th>Section</th>', $content);
+        $this->assertStringContainsString('<th>Phone Number</th>', $content);
+        $this->assertStringContainsString('<th>RFID Tag</th>', $content);
+        $this->assertStringContainsString('<th>Status</th>', $content);
+        $this->assertStringContainsString('<th>School Year</th>', $content);
+        $this->assertStringContainsString('<th>Enrollment Confirmed</th>', $content);
+        $this->assertStringContainsString('<th>Card Type</th>', $content);
+        $this->assertStringContainsString('<th>Valid Until</th>', $content);
+        $this->assertStringContainsString('<th>Photo</th>', $content);
+        $this->assertStringContainsString('<th>Registered</th>', $content);
+        $this->assertStringContainsString('<th>Updated</th>', $content);
 
-        $this->assertSame(['IETI SEVS - STUDENT REPORTS'], $rows[0]);
-        $this->assertContains(['Scope', 'All Sections'], $rows);
-        $this->assertContains(['Metric', 'Students'], $rows);
-        $this->assertContains(['Total Students', '2'], $rows);
-        $this->assertContains(['Enrollment Confirmed', '0'], $rows);
-        $this->assertContains(['Enrollment Not Confirmed', '2'], $rows);
-        $this->assertContains(['Status: Enrolled', '2'], $rows);
-        $this->assertContains(['Students by Year and Section'], $rows);
-        $this->assertContains(['Year Level', 'Section', 'Students'], $rows);
-        $this->assertContains(['1', 'S1A1', '1'], $rows);
-        $this->assertContains(['2', 'S3B1', '1'], $rows);
-        $this->assertContains(['RFID and Access Card Summary'], $rows);
-        $this->assertContains(['With Registered RFID', '1'], $rows);
-        $this->assertContains(['Without Registered RFID', '1'], $rows);
-        $this->assertContains(['Card Type: student', '2'], $rows);
+        $this->assertStringContainsString('MAR87654321', $content);
+        $this->assertStringContainsString('Juan', $content);
+        $this->assertStringContainsString('ENG12345678', $content);
+        $this->assertStringContainsString('Maria', $content);
     }
 
     public function test_report_honors_section_filter(): void
@@ -137,9 +137,9 @@ class StudentRecordsExportTest extends TestCase
             ->get(route('registrar.reports.export', ['section' => 'S1A1']))
             ->streamedContent();
 
-        $this->assertStringContainsString('Scope,S1A1', $content);
-        $this->assertStringContainsString('"Total Students",1', $content);
-        $this->assertStringContainsString('1,S1A1,1', $content);
+        $this->assertStringContainsString('MAR87654321', $content);
+        $this->assertStringContainsString('S1A1', $content);
+        $this->assertStringNotContainsString('ENG12345678', $content);
         $this->assertStringNotContainsString('S3B1', $content);
     }
 

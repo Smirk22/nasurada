@@ -19,6 +19,7 @@ class EnsureTemporaryPasswordChanged
                 'logout',
                 'login',
                 'login.store',
+                'activity.ping',
             )) {
                 return redirect()->route('password.force-change');
             }

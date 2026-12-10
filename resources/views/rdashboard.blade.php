@@ -140,6 +140,14 @@
                             </svg>
                             Entry Logs
                         </a>
+                        <button type="button" data-registrar-tab-link="not-timed-out"
+                           class="registrar-tab-link inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                            </svg>
+                            Not Timed Out
+                            <span class="inline-flex items-center justify-center rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">{{ $notTimedOutToday->count() }}</span>
+                        </button>
                         <a href="{{ route('registrar.students') }}"
                            class="inline-flex items-center gap-2 rounded-lg bg-ieti-green px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800 transition">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -343,14 +351,14 @@
                         </div>
 
                         <!-- Recent Student Activity -->
-                        <div class="page-card p-6">
+                        <div id="recent-student-activity" class="page-card p-6">
                             <div class="flex items-center justify-between gap-3">
                                 <div>
                                     <h2 class="text-lg font-bold text-slate-900">Recent Student Activity</h2>
                                     <p class="text-xs text-slate-500 mt-0.5">Latest student-record changes from registrar activity.</p>
                                 </div>
                                 <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                                    Latest {{ $recentActivities->count() }}
+                                    {{ $recentActivities->total() }} total
                                 </span>
                             </div>
 
@@ -373,10 +381,74 @@
                                     <p class="text-sm text-slate-400">No student activity recorded yet.</p>
                                 @endforelse
                             </div>
+
+                            @if($recentActivities->hasPages())
+                                <div class="mt-4 border-t border-slate-100 pt-4">
+                                    {{ $recentActivities->fragment('recent-student-activity')->links() }}
+                                </div>
+                            @endif
                         </div>
 
                     </div>
                 </section>
+                </section>
+
+                <section id="registrar-tab-not-timed-out" class="hidden space-y-6">
+                    <div class="page-card p-6">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-900">Students Not Timed Out</h2>
+                                <p class="text-xs text-slate-500 mt-0.5">Students who timed in today but have no time-out record yet.</p>
+                            </div>
+                            <span class="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">
+                                {{ $notTimedOutToday->count() }} student{{ $notTimedOutToday->count() === 1 ? '' : 's' }}
+                            </span>
+                        </div>
+
+                        <div class="mt-5 overflow-x-auto">
+                            <table class="min-w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-slate-200 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                        <th class="py-3 pr-4">Student</th>
+                                        <th class="py-3 pr-4">Student No.</th>
+                                        <th class="py-3 pr-4">Year / Section</th>
+                                        <th class="py-3 pr-4">Time In</th>
+                                        <th class="py-3">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @forelse($notTimedOutToday as $log)
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="py-3 pr-4 font-medium text-slate-800">
+                                                {{ $log->student ? trim($log->student->first_name.' '.$log->student->last_name) : 'Unknown student' }}
+                                            </td>
+                                            <td class="py-3 pr-4 text-slate-600">{{ $log->student->student_number ?? '—' }}</td>
+                                            <td class="py-3 pr-4 text-slate-600">
+                                                @if($log->student)
+                                                    {{ $log->student->year_level ? 'Year '.$log->student->year_level : '—' }}
+                                                    {{ $log->student->section ? '• '.$log->student->section : '' }}
+                                                @else
+                                                    —
+                                                @endif
+                                            </td>
+                                            <td class="py-3 pr-4 text-slate-700">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('g:i A') : '—' }}</td>
+                                            <td class="py-3">
+                                                <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700">No time out</span>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="5" class="py-8 text-center text-sm text-slate-400">All students who timed in today have timed out.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <p class="mt-4 text-[11px] text-slate-400">
+                            Note: this list shows today's granted entries with a time-in but no time-out. It does not change any records.
+                        </p>
+                    </div>
                 </section>
 
                 <section id="registrar-tab-export" class="hidden space-y-6">
@@ -439,7 +511,7 @@
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
                                 <h2 class="text-lg font-bold text-slate-900">Export Reports</h2>
-                                <p class="text-xs text-slate-500 mt-0.5">Download a CSV report with grouped student enrollment, section, and RFID totals.</p>
+                                <p class="text-xs text-slate-500 mt-0.5">Download a student report with the same format as the student records export.</p>
                             </div>
                             <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
                                 {{ $totalStudents }} total record{{ $totalStudents === 1 ? '' : 's' }}
@@ -449,7 +521,7 @@
                         <div class="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
                             <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
                                 <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Format</p>
-                                <p class="mt-1 text-sm font-bold text-slate-800">CSV (.csv)</p>
+                                <p class="mt-1 text-sm font-bold text-slate-800">Excel (.xls)</p>
                                 <p class="text-[11px] text-slate-400 mt-1">Opens in Excel and spreadsheet apps</p>
                             </div>
                             <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
@@ -459,8 +531,8 @@
                             </div>
                             <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
                                 <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Contents</p>
-                                <p class="mt-1 text-sm font-bold text-slate-800">Grouped totals</p>
-                                <p class="text-[11px] text-slate-400 mt-1">Enrollment, sections, and RFID</p>
+                                <p class="mt-1 text-sm font-bold text-slate-800">Student records</p>
+                                <p class="text-[11px] text-slate-400 mt-1">Same columns as Student Records export</p>
                             </div>
                         </div>
 
@@ -470,13 +542,13 @@
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l4-4m-4 4l-4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"></path>
                                 </svg>
-                                Export Reports (CSV)
+                                Export Reports (Excel)
                             </a>
                         </div>
                     </div>
 
                     <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                        The student records export includes student number, name, course, year and section, phone number, RFID tag, status, school year, enrollment confirmation, card type, validity date, photo path, and timestamps. The reports export includes grouped student totals for the selected section.
+                        The student records and reports exports use the same format and include student number, name, course, year and section, phone number, RFID tag, status, school year, enrollment confirmation, card type, validity date, photo path, and timestamps.
                     </div>
                 </section>
             </main>
@@ -487,11 +559,20 @@
         const registrarTabLinks = document.querySelectorAll('.registrar-tab-link');
         const registrarSections = {
             overview: document.getElementById('registrar-tab-overview'),
-            export: document.getElementById('registrar-tab-export')
+            export: document.getElementById('registrar-tab-export'),
+            'not-timed-out': document.getElementById('registrar-tab-not-timed-out')
         };
 
         function registrarSectionFromHash() {
-            return window.location.hash === '#export-records' ? 'export' : 'overview';
+            if (window.location.hash === '#export-records') return 'export';
+            if (window.location.hash === '#not-timed-out') return 'not-timed-out';
+            return 'overview';
+        }
+
+        function hashForSection(section) {
+            if (section === 'export') return '#export-records';
+            if (section === 'not-timed-out') return '#not-timed-out';
+            return window.location.pathname + window.location.search;
         }
 
         function setRegistrarSection(section, updateHash = true) {
@@ -500,11 +581,16 @@
             });
 
             registrarTabLinks.forEach((link) => {
-                link.classList.toggle('bg-green-700', link.dataset.registrarTabLink === section);
+                const isActive = link.dataset.registrarTabLink === section;
+                link.classList.toggle('bg-green-700', isActive);
+                if (link.dataset.registrarTabLink === 'not-timed-out') {
+                    link.classList.toggle('ring-2', isActive);
+                    link.classList.toggle('ring-amber-300', isActive);
+                }
             });
 
             if (updateHash) {
-                history.replaceState(null, '', section === 'export' ? '#export-records' : window.location.pathname + window.location.search);
+                history.replaceState(null, '', hashForSection(section));
             }
         }
 
@@ -513,10 +599,10 @@
                 if (!document.getElementById('registrar-tab-overview')) return;
 
                 const section = link.dataset.registrarTabLink;
-                if (section !== 'overview' && section !== 'export') return;
+                if (!registrarSections[section]) return;
 
                 event.preventDefault();
-                history.pushState(null, '', section === 'export' ? '#export-records' : window.location.pathname + window.location.search);
+                history.pushState(null, '', hashForSection(section));
                 setRegistrarSection(section, false);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             });
@@ -594,5 +680,7 @@
         refreshEntriesToday();
         setInterval(refreshEntriesToday, 3000);
     </script>
+    @include('partials.idle-logout')
+
 </body>
 </html>

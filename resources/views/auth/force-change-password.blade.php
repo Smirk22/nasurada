@@ -104,5 +104,7 @@
             </div>
         </section>
     </main>
+    @include('partials.idle-logout')
+
 </body>
 </html>

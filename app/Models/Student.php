@@ -12,7 +12,9 @@ class Student extends Model
     protected $fillable = [
         'student_number',
         'first_name',
+        'middle_name',
         'last_name',
+        'suffix',
         'course',
         'year_level',
         'section',
@@ -37,7 +39,12 @@ class Student extends Model
     // Helper attribute to get full name easily
     public function getFullNameAttribute(): string
     {
-        return "{$this->first_name} {$this->last_name}";
+        return trim(implode(' ', array_filter([
+            $this->first_name,
+            $this->middle_name,
+            $this->last_name,
+            $this->suffix,
+        ])));
     }
 
     public static function currentSchoolYear(): string

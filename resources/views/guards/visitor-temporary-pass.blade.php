@@ -564,5 +564,7 @@
             });
         }
     </script>
+    @include('partials.idle-logout')
+
 </body>
 </html>

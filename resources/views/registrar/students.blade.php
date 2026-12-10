@@ -193,7 +193,7 @@
                                                     {{ strtoupper(substr($student->first_name, 0, 1)) }}{{ strtoupper(substr($student->last_name, 0, 1)) }}
                                                 </span>
                                             @endif
-                                            <span class="fw-medium text-dark">{{ $student->first_name }} {{ $student->last_name }}</span>
+                                            <span class="fw-medium text-dark">{{ trim(implode(' ', array_filter([$student->first_name, $student->middle_name, $student->last_name, $student->suffix]))) }}</span>
                                         </div>
                                     </td>
                                     <td class="text-secondary">{{ $student->course }} &middot; Year {{ $student->year_level }} &middot; {{ $student->section }}</td>
@@ -293,7 +293,7 @@
                             <div class="text-danger small hidden" id="add_student_error">Must be 3 letters followed by 8 numbers (e.g., {{ $latestStudentNumber ?: 'MAR87654320' }})</div>
                         </div>
 
-                        <!-- First & Last Name -->
+                        <!-- Name -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_first_name">First Name</label>
@@ -301,9 +301,20 @@
                                 <div class="text-danger small hidden" id="add_first_error">Letters only (no numbers)</div>
                             </div>
                             <div class="col-6">
+                                <label class="form-label small fw-semibold text-secondary" for="add_middle_name">Middle Name <span class="fw-normal text-muted">(optional)</span></label>
+                                <input type="text" name="middle_name" id="add_middle_name" placeholder="Middle Name" class="form-control name-letters-input">
+                                <div class="text-danger small hidden" id="add_middle_error">Letters only (no numbers)</div>
+                            </div>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_last_name">Last Name</label>
                                 <input type="text" name="last_name" id="add_last_name" placeholder="Last Name" required class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="add_last_error">Letters only (no numbers)</div>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold text-secondary" for="add_suffix">Suffix <span class="fw-normal text-muted">(optional)</span></label>
+                                <input type="text" name="suffix" id="add_suffix" placeholder="e.g., Jr., III" maxlength="20" class="form-control">
                             </div>
                         </div>
 
@@ -333,6 +344,17 @@
                                 <select name="section" id="add_section" required class="form-select" disabled>
                                     <option value="">-- Select Year First --</option>
                                 </select>
+                                <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="add_section_toggle" disabled>
+                                    <i class="bi bi-plus-circle me-1"></i> Add section
+                                </button>
+                                <div class="d-none mt-1" id="add_section_wrap">
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" id="add_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
+                                        <button type="button" class="btn btn-ieti" id="add_section_save">Save</button>
+                                    </div>
+                                    <div class="small text-muted mt-1">Adds to the selected year level only.</div>
+                                    <div class="small text-danger mt-1 d-none" id="add_section_error"></div>
+                                </div>
                             </div>
                         </div>
 
@@ -348,7 +370,7 @@
                         <div class="rfid-picker" id="add_rfid_picker">
                             <label class="form-label small fw-semibold text-secondary" for="add_rfid_tag">RFID Tag</label>
                             <div class="input-group">
-                                <input type="text" name="rfid_tag" id="add_rfid_tag" placeholder="Scan an RFID tag or type it here" class="form-control" autocomplete="off">
+                                <input type="text" name="rfid_tag" id="add_rfid_tag" placeholder="Scan an RFID tag to assign it" class="form-control" autocomplete="off" readonly>
                                 <button type="button" class="btn btn-outline-secondary" id="add_rfid_toggle" aria-label="Show RFID scan options">
                                     <i class="bi bi-chevron-down"></i>
                                 </button>
@@ -358,7 +380,7 @@
                                     <button type="button" class="btn btn-ieti btn-sm w-100 fw-semibold" id="scan_rfid_btn">
                                         <i class="bi bi-upc-scan me-1"></i> Scan an RFID
                                     </button>
-                                    <input type="text" id="scan_rfid_input" class="form-control form-control-sm mt-2 d-none" placeholder="Scan the card or type the tag, then press Enter" autocomplete="off">
+                                    <input type="text" id="scan_rfid_input" class="form-control form-control-sm mt-2 d-none" placeholder="Scan the card, then press Enter" autocomplete="off">
                                     <div class="small text-muted mt-1 d-none" id="scan_rfid_hint">Waiting for an RFID scan...</div>
                                     <div class="small text-danger mt-2 d-none" id="add_rfid_warning"></div>
                                 </div>
@@ -393,7 +415,7 @@
                             <div class="text-danger small hidden" id="edit_student_error">Must be 3 letters followed by 8 numbers (e.g., MAR87654320)</div>
                         </div>
 
-                        <!-- First & Last Name -->
+                        <!-- Name -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="edit_first_name">First Name</label>
@@ -401,9 +423,20 @@
                                 <div class="text-danger small hidden" id="edit_first_error">Letters only (no numbers)</div>
                             </div>
                             <div class="col-6">
+                                <label class="form-label small fw-semibold text-secondary" for="edit_middle_name">Middle Name <span class="fw-normal text-muted">(optional)</span></label>
+                                <input type="text" id="edit_middle_name" name="middle_name" class="form-control name-letters-input">
+                                <div class="text-danger small hidden" id="edit_middle_error">Letters only (no numbers)</div>
+                            </div>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="edit_last_name">Last Name</label>
                                 <input type="text" id="edit_last_name" name="last_name" required class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="edit_last_error">Letters only (no numbers)</div>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold text-secondary" for="edit_suffix">Suffix <span class="fw-normal text-muted">(optional)</span></label>
+                                <input type="text" id="edit_suffix" name="suffix" placeholder="e.g., Jr., III" maxlength="20" class="form-control">
                             </div>
                         </div>
 
@@ -433,6 +466,17 @@
                                 <select id="edit_section" name="section" required class="form-select" disabled>
                                     <option value="">-- Select Year First --</option>
                                 </select>
+                                <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="edit_section_toggle" disabled>
+                                    <i class="bi bi-plus-circle me-1"></i> Add section
+                                </button>
+                                <div class="d-none mt-1" id="edit_section_wrap">
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" id="edit_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
+                                        <button type="button" class="btn btn-ieti" id="edit_section_save">Save</button>
+                                    </div>
+                                    <div class="small text-muted mt-1">Adds to the selected year level only.</div>
+                                    <div class="small text-danger mt-1 d-none" id="edit_section_error"></div>
+                                </div>
                             </div>
                         </div>
 
@@ -447,7 +491,7 @@
                         <div class="rfid-picker mb-3" id="edit_rfid_picker">
                             <label class="form-label small fw-semibold text-secondary" for="edit_rfid_tag">RFID Tag Assignment</label>
                             <div class="input-group">
-                                <input type="text" id="edit_rfid_tag" name="rfid_tag" placeholder="Scan an RFID tag or type it here" class="form-control" autocomplete="off">
+                                <input type="text" id="edit_rfid_tag" name="rfid_tag" placeholder="Scan an RFID tag to assign it" class="form-control" autocomplete="off" readonly>
                                 <button type="button" class="btn btn-outline-secondary" id="edit_rfid_toggle" aria-label="Show RFID scan options">
                                     <i class="bi bi-chevron-down"></i>
                                 </button>
@@ -457,7 +501,7 @@
                                     <button type="button" class="btn btn-ieti btn-sm w-100 fw-semibold" id="edit_scan_rfid_btn">
                                         <i class="bi bi-upc-scan me-1"></i> Scan an RFID
                                     </button>
-                                    <input type="text" id="edit_scan_rfid_input" class="form-control form-control-sm mt-2 d-none" placeholder="Scan the card or type the tag, then press Enter" autocomplete="off">
+                                    <input type="text" id="edit_scan_rfid_input" class="form-control form-control-sm mt-2 d-none" placeholder="Scan the card, then press Enter" autocomplete="off">
                                     <div class="small text-muted mt-1 d-none" id="edit_scan_rfid_hint">Waiting for an RFID scan...</div>
                                     <div class="small text-danger mt-2 d-none" id="edit_rfid_warning"></div>
                                 </div>
@@ -867,18 +911,20 @@
             });
         });
 
-        const SECTIONS_BY_YEAR = {
-            '1': ['S1A1', 'S1B1', 'S1C1'],
-            '2': ['S3B1', 'S3C1'],
-            '3': ['S5B2', 'S5C2'],
-            '4': ['S7C3', 'S7C4'],
-        };
+        const SECTIONS_BY_YEAR = @json($sectionsByYear);
 
-        const ALL_SECTIONS = Object.values(SECTIONS_BY_YEAR).flat();
+        function allSections() {
+            return Object.values(SECTIONS_BY_YEAR).flat();
+        }
+
+        function sectionsForYearValue(year) {
+            const key = String(year || '');
+            return SECTIONS_BY_YEAR[key] || SECTIONS_BY_YEAR[Number(key)] || [];
+        }
 
         function populateSectionOptions(yearSelect, sectionSelect, selectedSection) {
             const year = String(yearSelect.value || '');
-            const sections = SECTIONS_BY_YEAR[year] || [];
+            const sections = sectionsForYearValue(year);
 
             sectionSelect.innerHTML = '';
 
@@ -910,8 +956,8 @@
 
             const year = String(filterYear.value || '');
             const sections = (year && year !== 'All Years')
-                ? (SECTIONS_BY_YEAR[year] || [])
-                : ALL_SECTIONS;
+                ? (SECTIONS_BY_YEAR[year] || SECTIONS_BY_YEAR[String(Number(year))] || [])
+                : allSections();
 
             filterSection.innerHTML = '';
 
@@ -939,13 +985,124 @@
         const editYearLevel = document.getElementById('edit_year_level');
         const editSection = document.getElementById('edit_section');
         const filterYear = document.getElementById('filter_year');
+        const addSectionStoreUrl = @json(route('registrar.sections.store'));
 
-        addYearLevel?.addEventListener('change', function () {
-            populateSectionOptions(addYearLevel, addSection);
+        function setupSectionAdder(config) {
+            const yearSelect = document.getElementById(config.yearId);
+            const sectionSelect = document.getElementById(config.sectionId);
+            const toggle = document.getElementById(config.toggleId);
+            const wrap = document.getElementById(config.wrapId);
+            const input = document.getElementById(config.inputId);
+            const saveBtn = document.getElementById(config.saveId);
+            const error = document.getElementById(config.errorId);
+
+            if (!yearSelect || !sectionSelect || !toggle || !wrap || !input || !saveBtn || !error) return;
+
+            function showError(message) {
+                error.textContent = message;
+                error.classList.toggle('d-none', !message);
+            }
+
+            function setEnabledState() {
+                const hasYear = !!yearSelect.value;
+                toggle.disabled = !hasYear;
+                if (!hasYear) {
+                    wrap.classList.add('d-none');
+                    input.value = '';
+                    showError('');
+                }
+            }
+
+            toggle.addEventListener('click', function () {
+                if (toggle.disabled) return;
+                wrap.classList.toggle('d-none');
+                showError('');
+                if (!wrap.classList.contains('d-none')) input.focus();
+            });
+
+            yearSelect.addEventListener('change', function () {
+                populateSectionOptions(yearSelect, sectionSelect);
+                setEnabledState();
+                showError('');
+            });
+
+            async function saveSection() {
+                const year = String(yearSelect.value || '');
+                const section = input.value.trim().toUpperCase();
+                showError('');
+
+                if (!year) {
+                    showError('Select a year level first.');
+                    return;
+                }
+                if (!/^[A-Z0-9-]+$/.test(section)) {
+                    showError('Section may contain letters, numbers, and hyphens only.');
+                    return;
+                }
+
+                saveBtn.disabled = true;
+                try {
+                    const response = await fetch(addSectionStoreUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: JSON.stringify({ year_level: year, section: section })
+                    });
+
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        const msg = data?.message || (data?.errors?.section?.[0]) || (data?.errors?.year_level?.[0]) || 'Could not add section.';
+                        showError(msg);
+                        return;
+                    }
+
+                    SECTIONS_BY_YEAR[String(year)] = data.sections || sectionsForYearValue(year);
+                    populateSectionOptions(yearSelect, sectionSelect, section);
+                    input.value = '';
+                    wrap.classList.add('d-none');
+                    populateFilterSectionOptions(filterYear?.value || 'All Sections');
+                } catch (e) {
+                    showError('Could not add section. Please try again.');
+                } finally {
+                    saveBtn.disabled = false;
+                }
+            }
+
+            saveBtn.addEventListener('click', saveSection);
+            input.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    saveSection();
+                }
+            });
+            input.addEventListener('input', function () {
+                input.value = input.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+            });
+
+            setEnabledState();
+        }
+
+        setupSectionAdder({
+            yearId: 'add_year_level',
+            sectionId: 'add_section',
+            toggleId: 'add_section_toggle',
+            wrapId: 'add_section_wrap',
+            inputId: 'add_section_input',
+            saveId: 'add_section_save',
+            errorId: 'add_section_error'
         });
 
-        editYearLevel?.addEventListener('change', function () {
-            populateSectionOptions(editYearLevel, editSection);
+        setupSectionAdder({
+            yearId: 'edit_year_level',
+            sectionId: 'edit_section',
+            toggleId: 'edit_section_toggle',
+            wrapId: 'edit_section_wrap',
+            inputId: 'edit_section_input',
+            saveId: 'edit_section_save',
+            errorId: 'edit_section_error'
         });
 
         filterYear?.addEventListener('change', function () {
@@ -960,8 +1117,12 @@
             enforceStudentNumberFormat(document.getElementById('edit_student_number'));
             document.getElementById('edit_first_name').value = student.first_name || '';
             enforceNameFormat(document.getElementById('edit_first_name'));
+            const editMiddleName = document.getElementById('edit_middle_name');
+            if (editMiddleName) { editMiddleName.value = student.middle_name || ''; enforceNameFormat(editMiddleName); }
             document.getElementById('edit_last_name').value = student.last_name || '';
             enforceNameFormat(document.getElementById('edit_last_name'));
+            const editSuffix = document.getElementById('edit_suffix');
+            if (editSuffix) { editSuffix.value = student.suffix || ''; }
             document.getElementById('edit_course').value = student.course || 'BSIT';
             document.getElementById('edit_year_level').value = student.year_level || '';
             populateSectionOptions(editYearLevel, editSection, student.section || '');
@@ -1144,6 +1305,8 @@
             return valid;
         }
     </script>
+
+    @include('partials.idle-logout')
 
 </body>
 </html>
