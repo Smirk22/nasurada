@@ -88,7 +88,7 @@ class StudentRecordsExportTest extends TestCase
         $this->assertStringContainsString('ENG12345678', $content);
     }
 
-    public function test_registrar_can_download_reports_as_excel_with_same_format_as_student_records(): void
+    public function test_registrar_can_download_reports_as_excel_summary(): void
     {
         $this->createStudents();
 
@@ -105,28 +105,22 @@ class StudentRecordsExportTest extends TestCase
         $content = $response->streamedContent();
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
 
-        $this->assertStringContainsString('<table border="1"><thead><tr>', $content);
-        $this->assertStringContainsString('<th>Student Number</th>', $content);
-        $this->assertStringContainsString('<th>First Name</th>', $content);
-        $this->assertStringContainsString('<th>Last Name</th>', $content);
-        $this->assertStringContainsString('<th>Course</th>', $content);
-        $this->assertStringContainsString('<th>Year Level</th>', $content);
-        $this->assertStringContainsString('<th>Section</th>', $content);
-        $this->assertStringContainsString('<th>Phone Number</th>', $content);
-        $this->assertStringContainsString('<th>RFID Tag</th>', $content);
-        $this->assertStringContainsString('<th>Status</th>', $content);
-        $this->assertStringContainsString('<th>School Year</th>', $content);
-        $this->assertStringContainsString('<th>Enrollment Confirmed</th>', $content);
-        $this->assertStringContainsString('<th>Card Type</th>', $content);
-        $this->assertStringContainsString('<th>Valid Until</th>', $content);
-        $this->assertStringContainsString('<th>Photo</th>', $content);
-        $this->assertStringContainsString('<th>Registered</th>', $content);
-        $this->assertStringContainsString('<th>Updated</th>', $content);
+        // The report keeps its own summary content.
+        $this->assertStringContainsString('IETI SEVS - STUDENT REPORTS', $content);
+        $this->assertStringContainsString('Enrollment Summary', $content);
+        $this->assertStringContainsString('Students by Year and Section', $content);
+        $this->assertStringContainsString('RFID and Access Card Summary', $content);
+        $this->assertStringContainsString('Total Students', $content);
+        $this->assertStringContainsString('With Registered RFID', $content);
+        $this->assertStringContainsString('S1A1', $content);
+        $this->assertStringContainsString('S3B1', $content);
 
-        $this->assertStringContainsString('MAR87654321', $content);
-        $this->assertStringContainsString('Juan', $content);
-        $this->assertStringContainsString('ENG12345678', $content);
-        $this->assertStringContainsString('Maria', $content);
+        // It must not duplicate the per-student records export.
+        $this->assertStringNotContainsString('<th>Student Number</th>', $content);
+        $this->assertStringNotContainsString('MAR87654321', $content);
+        $this->assertStringNotContainsString('ENG12345678', $content);
+        $this->assertStringNotContainsString('Juan', $content);
+        $this->assertStringNotContainsString('Maria', $content);
     }
 
     public function test_report_honors_section_filter(): void
@@ -137,10 +131,11 @@ class StudentRecordsExportTest extends TestCase
             ->get(route('registrar.reports.export', ['section' => 'S1A1']))
             ->streamedContent();
 
-        $this->assertStringContainsString('MAR87654321', $content);
-        $this->assertStringContainsString('S1A1', $content);
-        $this->assertStringNotContainsString('ENG12345678', $content);
+        $this->assertStringContainsString('Scope', $content);
+        $this->assertStringContainsString('<td>1</td><td>S1A1</td><td>1</td>', $content);
         $this->assertStringNotContainsString('S3B1', $content);
+        $this->assertStringNotContainsString('MAR87654321', $content);
+        $this->assertStringNotContainsString('ENG12345678', $content);
     }
 
     public function test_report_export_is_recorded_in_the_activity_monitor(): void

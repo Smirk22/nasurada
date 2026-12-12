@@ -25,7 +25,7 @@ Browser GET /
        └─ Browser GET /login
             ├─ middleware (bootstrap/app.php:25-32):
             │    HandleAppearance → HandleInertiaRequests → AddLinkHeaders…
-            │    → PreventBackHistory → EnsureSystemAvailable → EnsureTemporaryPasswordChanged
+            │    → PreventBackHistory → EnsureTemporaryPasswordChanged
             └─ AuthController@showLoginForm
                  ├─ already logged in? → redirectToDashboard()
                  ├─ issueLoginCaptcha(): random 1-9 + 1-9, sum saved in session
@@ -332,11 +332,11 @@ All of these groups depend on login: the `auth` middleware sends guests to `rout
 | 104–112 | `logAs()` | Helper for events where auth may already be cleared (logout) — takes an explicit user. Used by `AppServiceProvider`. |
 | 114–122 | `record()` | The actual insert. `AuthController@logFailedLogin()` calls this with the email and IP. |
 
-### 6.3 `app/Models/Setting.php` (67 lines) — used by maintenance middleware
+### 6.3 `app/Models/Setting.php` (67 lines) — settings storage
 
 - Line 11: `$fillable = ['key','value']`.
 - `value()` (16–29): safely reads one setting; checks the table exists, catches any `Throwable`, returns a default.
-- `boolean()` (34–37): converts `"1"/"0"/"true"/"false"` to a real bool with `filter_var`. `EnsureSystemAvailable` calls `Setting::boolean('maintenance_mode', false)`.
+- `boolean()` (34–37): converts `"1"/"0"/"true"/"false"` to a real bool with `filter_var`.
 - `put()` (42–48): upserts a key/value.
 - `allSettings()` (55–66): returns all rows as a key → value map; used by `AppServiceProvider`.
 
@@ -427,19 +427,12 @@ All are registered in `bootstrap/app.php` lines 25–32.
 - Line 13: runs the request and captures the response.
 - Lines 15–17: adds `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`, `Pragma: no-cache`, `Expires: <past date>` headers so browsers don't show cached authenticated pages after logout. This is why the login page's own `Cache-Control` header in the controller is somewhat redundant.
 
-### 8.4 `app/Http/Middleware/EnsureSystemAvailable.php` (42 lines)
-- Line 20: if `maintenance_mode` is off → continue.
-- Lines 24–32: even in maintenance mode, allow `login`, `login.store`, all `two-factor.*`, both force-change routes, `logout`, and all `superadmin.*` routes.
-- Lines 36–38: also allow any signed-in Super Admin.
-- Line 40: everyone else gets HTTP 503 (`resources/views/errors/503.blade.php`).
-- **Effect on login:** the sign-in page always stays reachable during maintenance.
-
-### 8.5 `app/Http/Middleware/EnsureTemporaryPasswordChanged.php` (29 lines)
+### 8.4 `app/Http/Middleware/EnsureTemporaryPasswordChanged.php` (29 lines)
 - Line 13: gets the current user.
 - Lines 15–25: if that user still has a `temporary_password`, they may only visit force-change, logout, or the login routes; everything else redirects to `password.force-change`.
 - **Effect on login:** a user with a temp password can still reach login (needed to log in), but after login they cannot reach dashboards until they set a permanent password.
 
-### 8.6 `app/Http/Middleware/RoleMiddleware.php` (42 lines) — alias `role`
+### 8.5 `app/Http/Middleware/RoleMiddleware.php` (42 lines) — alias `role`
 - Line 11: `handle($request, $next, string ...$roles)` accepts one or more allowed roles from the route definition, e.g. `role:SuperAdmin,Admin,Registrar`.
 - Lines 15–17: guest → redirect to `route('login')`.
 - Lines 19–21: temp-password user → force-change page.
@@ -448,11 +441,11 @@ All are registered in `bootstrap/app.php` lines 25–32.
 - Lines 31–38: wrong role → redirected to that role's own dashboard; unknown role → 403.
 - Line 40: allowed → continue.
 
-### 8.7 `bootstrap/app.php` (60 lines) — the wiring
+### 8.6 `bootstrap/app.php` (60 lines) — the wiring
 - Lines 3–13: imports for all middleware and the application builder.
 - Lines 15–21: configures route files (`routes/web.php`, `api.php`, `console.php`) and the `/up` health check.
 - Line 23: cookies `appearance` and `sidebar_state` are the only ones not encrypted (JS needs to read them).
-- Lines 25–32: the six web middleware appended after Laravel's defaults, in execution order.
+- Lines 25–32: the five web middleware appended after Laravel's defaults, in execution order.
 - Lines 34–37: registers the `role` and `password.changed` aliases.
 - Lines 40–54: `redirectUsersTo()` — where Laravel's guest middleware sends already-authenticated users (temp password → force-change, else role-based route). The custom login route doesn't use guest middleware, so `AuthController@showLoginForm` performs the same check itself.
 - Lines 56–60: JSON error rendering for API requests or `Accept: application/json`.
@@ -465,7 +458,7 @@ All are registered in `bootstrap/app.php` lines 25–32.
 - `boot()` (32–37) calls three setup methods.
 - `logAccessEvents()` (43–60) listens to Laravel's `Login` and `Logout` events and writes `ACTION_LOGGED_IN` / `ACTION_LOGGED_OUT` rows with the guard name and IP. This covers Fortify's logout route even though `AuthController@logout` is unused.
 - `configureDefaults()` (65–84): uses immutable Carbon dates, blocks destructive DB commands in production, and sets the global password rule (min 12, mixed case, letters, numbers, symbols, plus `uncompromised()` in production).
-- `configureApplicationSettings()` (92–117): safely shares `siteName` and `maintenanceMode` with views (with a schema check for fresh installs) and applies backup settings from the DB.
+- `configureApplicationSettings()` (92–117): safely shares `siteName` with views (with a schema check for fresh installs) and applies backup settings from the DB.
 
 ### 9.2 `app/Providers/FortifyServiceProvider.php` (80 lines)
 - Line 41: custom password-reset action.
@@ -616,7 +609,7 @@ Same shell/CSS/partial. Line 34 prints the pending user's email; 38–43 show er
 8. `app/Models/Setting.php`
 9. `public/index.php`
 10. `bootstrap/app.php`
-11. `app/Http/Middleware/{HandleAppearance,HandleInertiaRequests,AddLinkHeadersForPreloadedAssets(vendor),PreventBackHistory,EnsureSystemAvailable,EnsureTemporaryPasswordChanged,RoleMiddleware}.php`
+11. `app/Http/Middleware/{HandleAppearance,HandleInertiaRequests,AddLinkHeadersForPreloadedAssets(vendor),PreventBackHistory,EnsureTemporaryPasswordChanged,RoleMiddleware}.php`
 12. `config/{auth,session,fortify,app}.php`
 13. `app/Providers/{AppServiceProvider,FortifyServiceProvider}.php`
 14. `vite.config.ts`

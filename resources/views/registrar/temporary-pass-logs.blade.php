@@ -175,6 +175,7 @@
                                         <th scope="col">ID Number</th>
                                         <th scope="col">Reason</th>
                                         <th scope="col">RFID Tag</th>
+                                        <th scope="col">Tap Day</th>
                                         <th scope="col">Status</th>
                                         <th scope="col">Time In</th>
                                         <th scope="col" class="pe-3">Time Out</th>
@@ -187,7 +188,7 @@
                                                 {{ $log->date ? \Carbon\Carbon::parse($log->date)->format('M d, Y') : '—' }}
                                             </td>
                                             <td>
-                                                <div class="fw-semibold text-dark">{{ $log->studentTemporaryPass->student_name ?? 'Unknown' }}</div>
+                                                <div class="fw-semibold text-dark">{{ $log->pass_holder_name ?? $log->studentTemporaryPass->student_name ?? 'Unknown' }}</div>
                                                 <div class="small text-muted">
                                                     {{ $log->studentTemporaryPass->visiting_department ? ucwords(str_replace('_', ' ', $log->studentTemporaryPass->visiting_department)) : '—' }}
                                                 </div>
@@ -206,6 +207,15 @@
                                                 <span class="badge text-bg-light border font-monospace">{{ $log->studentTemporaryPass->rfid_tag ?? $log->card_uid }}</span>
                                             </td>
                                             <td>
+                                                @if($log->tapDayNumber())
+                                                    <span class="badge {{ $log->tapDayNumber() >= \App\Models\StudentTemporaryPass::MAX_TAP_DAYS ? 'text-bg-danger' : 'text-bg-warning' }}">
+                                                        Day {{ $log->tapDayNumber() }} / {{ \App\Models\StudentTemporaryPass::MAX_TAP_DAYS }}
+                                                    </span>
+                                                @else
+                                                    <span class="text-muted">—</span>
+                                                @endif
+                                            </td>
+                                            <td>
                                                 @if($log->time_out)
                                                     <span class="badge text-bg-secondary">Out</span>
                                                 @else
@@ -217,7 +227,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="8" class="text-center py-4 text-muted small">
+                                            <td colspan="9" class="text-center py-4 text-muted small">
                                                 <i class="bi bi-inbox fs-4 d-block mb-1"></i>
                                                 No student temporary pass logs found.
                                             </td>

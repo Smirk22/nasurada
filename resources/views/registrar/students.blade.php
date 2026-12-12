@@ -327,7 +327,7 @@
                             </select>
                         </div>
 
-                        <!-- Year Level & Section -->
+                        <!-- Year Level, Semester & Section -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_year_level">Year Level</label>
@@ -340,21 +340,30 @@
                                 </select>
                             </div>
                             <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_section">Section</label>
-                                <select name="section" id="add_section" required class="form-select" disabled>
+                                <label class="form-label small fw-semibold text-secondary" for="add_semester">Semester</label>
+                                <select name="semester" id="add_semester" required class="form-select" disabled>
                                     <option value="">-- Select Year First --</option>
+                                    @foreach(($semesters ?? ['1st Semester','2nd Semester']) as $sem)
+                                        <option value="{{ $sem }}">{{ $sem }}</option>
+                                    @endforeach
                                 </select>
-                                <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="add_section_toggle" disabled>
-                                    <i class="bi bi-plus-circle me-1"></i> Add section
-                                </button>
-                                <div class="d-none mt-1" id="add_section_wrap">
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" id="add_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
-                                        <button type="button" class="btn btn-ieti" id="add_section_save">Save</button>
-                                    </div>
-                                    <div class="small text-muted mt-1">Adds to the selected year level only.</div>
-                                    <div class="small text-danger mt-1 d-none" id="add_section_error"></div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-secondary" for="add_section">Section</label>
+                            <select name="section" id="add_section" required class="form-select" disabled>
+                                <option value="">-- Select Semester First --</option>
+                            </select>
+                            <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="add_section_toggle" disabled>
+                                <i class="bi bi-plus-circle me-1"></i> Add section
+                            </button>
+                            <div class="d-none mt-1" id="add_section_wrap">
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="add_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
+                                    <button type="button" class="btn btn-ieti" id="add_section_save">Save</button>
                                 </div>
+                                <div class="small text-muted mt-1">Adds to the selected year level and semester.</div>
+                                <div class="small text-danger mt-1 d-none" id="add_section_error"></div>
                             </div>
                         </div>
 
@@ -449,7 +458,7 @@
                             </select>
                         </div>
 
-                        <!-- Year Level & Section -->
+                        <!-- Year Level, Semester & Section -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="edit_year_level">Year Level</label>
@@ -462,21 +471,30 @@
                                 </select>
                             </div>
                             <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="edit_section">Section</label>
-                                <select id="edit_section" name="section" required class="form-select" disabled>
+                                <label class="form-label small fw-semibold text-secondary" for="edit_semester">Semester</label>
+                                <select id="edit_semester" name="semester" required class="form-select" disabled>
                                     <option value="">-- Select Year First --</option>
+                                    @foreach(($semesters ?? ['1st Semester','2nd Semester']) as $sem)
+                                        <option value="{{ $sem }}">{{ $sem }}</option>
+                                    @endforeach
                                 </select>
-                                <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="edit_section_toggle" disabled>
-                                    <i class="bi bi-plus-circle me-1"></i> Add section
-                                </button>
-                                <div class="d-none mt-1" id="edit_section_wrap">
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" id="edit_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
-                                        <button type="button" class="btn btn-ieti" id="edit_section_save">Save</button>
-                                    </div>
-                                    <div class="small text-muted mt-1">Adds to the selected year level only.</div>
-                                    <div class="small text-danger mt-1 d-none" id="edit_section_error"></div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-secondary" for="edit_section">Section</label>
+                            <select id="edit_section" name="section" required class="form-select" disabled>
+                                <option value="">-- Select Semester First --</option>
+                            </select>
+                            <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="edit_section_toggle" disabled>
+                                <i class="bi bi-plus-circle me-1"></i> Add section
+                            </button>
+                            <div class="d-none mt-1" id="edit_section_wrap">
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="edit_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
+                                    <button type="button" class="btn btn-ieti" id="edit_section_save">Save</button>
                                 </div>
+                                <div class="small text-muted mt-1">Adds to the selected year level and semester.</div>
+                                <div class="small text-danger mt-1 d-none" id="edit_section_error"></div>
                             </div>
                         </div>
 
@@ -911,26 +929,41 @@
             });
         });
 
-        const SECTIONS_BY_YEAR = @json($sectionsByYear);
+        const SECTIONS_BY_YEAR_SEMESTER = @json($sectionsByYearSemester ?? []);
 
         function allSections() {
-            return Object.values(SECTIONS_BY_YEAR).flat();
+            const out = [];
+            Object.values(SECTIONS_BY_YEAR_SEMESTER || {}).forEach(function (bySem) {
+                Object.values(bySem || {}).forEach(function (list) {
+                    (list || []).forEach(function (s) { out.push(s); });
+                });
+            });
+            return Array.from(new Set(out));
         }
 
-        function sectionsForYearValue(year) {
-            const key = String(year || '');
-            return SECTIONS_BY_YEAR[key] || SECTIONS_BY_YEAR[Number(key)] || [];
+        function sectionsForYearSemesterValue(year, semester) {
+            const yearKey = String(year || '');
+            const semKey = String(semester || '');
+            const byYear = SECTIONS_BY_YEAR_SEMESTER[yearKey] || SECTIONS_BY_YEAR_SEMESTER[Number(yearKey)] || {};
+            return byYear[semKey] || [];
         }
 
-        function populateSectionOptions(yearSelect, sectionSelect, selectedSection) {
-            const year = String(yearSelect.value || '');
-            const sections = sectionsForYearValue(year);
+        function populateSectionOptions(yearSelect, semesterSelect, sectionSelect, selectedSection) {
+            const year = String(yearSelect?.value || '');
+            const semester = String(semesterSelect?.value || '');
+            const sections = (year && semester) ? sectionsForYearSemesterValue(year, semester) : [];
 
             sectionSelect.innerHTML = '';
 
             const placeholder = document.createElement('option');
             placeholder.value = '';
-            placeholder.textContent = year ? '-- Select Section --' : '-- Select Year First --';
+            if (!year) {
+                placeholder.textContent = '-- Select Year First --';
+            } else if (!semester) {
+                placeholder.textContent = '-- Select Semester First --';
+            } else {
+                placeholder.textContent = '-- Select Section --';
+            }
             sectionSelect.appendChild(placeholder);
 
             sections.forEach(function (section) {
@@ -940,7 +973,7 @@
                 sectionSelect.appendChild(option);
             });
 
-            sectionSelect.disabled = sections.length === 0;
+            sectionSelect.disabled = !(year && semester) || sections.length === 0;
 
             if (selectedSection && sections.includes(selectedSection)) {
                 sectionSelect.value = selectedSection;
@@ -955,9 +988,13 @@
             if (!filterYear || !filterSection) return;
 
             const year = String(filterYear.value || '');
-            const sections = (year && year !== 'All Years')
-                ? (SECTIONS_BY_YEAR[year] || SECTIONS_BY_YEAR[String(Number(year))] || [])
-                : allSections();
+            let sections = [];
+            if (year && year !== 'All Years') {
+                const bySem = SECTIONS_BY_YEAR_SEMESTER[year] || SECTIONS_BY_YEAR_SEMESTER[String(Number(year))] || {};
+                sections = Array.from(new Set(Object.values(bySem).flat()));
+            } else {
+                sections = allSections();
+            }
 
             filterSection.innerHTML = '';
 
@@ -981,14 +1018,27 @@
         }
 
         const addYearLevel = document.getElementById('add_year_level');
+        const addSemester = document.getElementById('add_semester');
         const addSection = document.getElementById('add_section');
         const editYearLevel = document.getElementById('edit_year_level');
+        const editSemester = document.getElementById('edit_semester');
         const editSection = document.getElementById('edit_section');
         const filterYear = document.getElementById('filter_year');
         const addSectionStoreUrl = @json(route('registrar.sections.store'));
 
+        function syncSemesterState(yearSelect, semesterSelect, sectionSelect) {
+            const hasYear = !!yearSelect.value;
+            semesterSelect.disabled = !hasYear;
+            if (!hasYear) {
+                semesterSelect.value = '';
+            }
+            // When year changes, clear semester/section selection to enforce dependency.
+            populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
+        }
+
         function setupSectionAdder(config) {
             const yearSelect = document.getElementById(config.yearId);
+            const semesterSelect = document.getElementById(config.semesterId);
             const sectionSelect = document.getElementById(config.sectionId);
             const toggle = document.getElementById(config.toggleId);
             const wrap = document.getElementById(config.wrapId);
@@ -996,7 +1046,7 @@
             const saveBtn = document.getElementById(config.saveId);
             const error = document.getElementById(config.errorId);
 
-            if (!yearSelect || !sectionSelect || !toggle || !wrap || !input || !saveBtn || !error) return;
+            if (!yearSelect || !semesterSelect || !sectionSelect || !toggle || !wrap || !input || !saveBtn || !error) return null;
 
             function showError(message) {
                 error.textContent = message;
@@ -1005,8 +1055,14 @@
 
             function setEnabledState() {
                 const hasYear = !!yearSelect.value;
-                toggle.disabled = !hasYear;
+                const hasSemester = !!semesterSelect.value;
+                semesterSelect.disabled = !hasYear;
+                toggle.disabled = !(hasYear && hasSemester);
+                saveBtn.disabled = false;
                 if (!hasYear) {
+                    semesterSelect.value = '';
+                }
+                if (!(hasYear && hasSemester)) {
                     wrap.classList.add('d-none');
                     input.value = '';
                     showError('');
@@ -1021,18 +1077,35 @@
             });
 
             yearSelect.addEventListener('change', function () {
-                populateSectionOptions(yearSelect, sectionSelect);
+                // Require re-selecting semester when year changes.
+                semesterSelect.value = '';
                 setEnabledState();
+                populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
+                showError('');
+            });
+
+            semesterSelect.addEventListener('change', function () {
+                setEnabledState();
+                populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
                 showError('');
             });
 
             async function saveSection() {
                 const year = String(yearSelect.value || '');
+                const semester = String(semesterSelect.value || '');
                 const section = input.value.trim().toUpperCase();
                 showError('');
 
                 if (!year) {
                     showError('Select a year level first.');
+                    return;
+                }
+                if (!semester) {
+                    showError('Select a semester first.');
+                    return;
+                }
+                if (!section) {
+                    showError('Section is required.');
                     return;
                 }
                 if (!/^[A-Z0-9-]+$/.test(section)) {
@@ -1049,18 +1122,29 @@
                             'Accept': 'application/json',
                             'X-CSRF-TOKEN': csrfToken
                         },
-                        body: JSON.stringify({ year_level: year, section: section })
+                        body: JSON.stringify({ year_level: year, semester: semester, section: section })
                     });
 
                     const data = await response.json().catch(() => ({}));
                     if (!response.ok) {
-                        const msg = data?.message || (data?.errors?.section?.[0]) || (data?.errors?.year_level?.[0]) || 'Could not add section.';
+                        const msg = data?.message || (data?.errors?.section?.[0]) || (data?.errors?.semester?.[0]) || (data?.errors?.year_level?.[0]) || 'Could not add section.';
                         showError(msg);
                         return;
                     }
 
-                    SECTIONS_BY_YEAR[String(year)] = data.sections || sectionsForYearValue(year);
-                    populateSectionOptions(yearSelect, sectionSelect, section);
+                    // Update local cache (year -> semester -> sections)
+                    const yKey = String(year);
+                    if (!SECTIONS_BY_YEAR_SEMESTER[yKey]) SECTIONS_BY_YEAR_SEMESTER[yKey] = {};
+                    SECTIONS_BY_YEAR_SEMESTER[yKey][semester] = data.sections || sectionsForYearSemesterValue(year, semester);
+
+                    // If backend returned the full map, prefer it.
+                    if (data.sections_by_year_semester && typeof data.sections_by_year_semester === 'object') {
+                        Object.keys(data.sections_by_year_semester).forEach(function (k) {
+                            SECTIONS_BY_YEAR_SEMESTER[k] = data.sections_by_year_semester[k];
+                        });
+                    }
+
+                    populateSectionOptions(yearSelect, semesterSelect, sectionSelect, section);
                     input.value = '';
                     wrap.classList.add('d-none');
                     populateFilterSectionOptions(filterYear?.value || 'All Sections');
@@ -1083,10 +1167,22 @@
             });
 
             setEnabledState();
+            populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
+
+            return {
+                sync() {
+                    setEnabledState();
+                    wrap.classList.add('d-none');
+                    input.value = '';
+                    showError('');
+                    saveBtn.disabled = false;
+                }
+            };
         }
 
-        setupSectionAdder({
+        const addSectionAdder = setupSectionAdder({
             yearId: 'add_year_level',
+            semesterId: 'add_semester',
             sectionId: 'add_section',
             toggleId: 'add_section_toggle',
             wrapId: 'add_section_wrap',
@@ -1095,8 +1191,9 @@
             errorId: 'add_section_error'
         });
 
-        setupSectionAdder({
+        const editSectionAdder = setupSectionAdder({
             yearId: 'edit_year_level',
+            semesterId: 'edit_semester',
             sectionId: 'edit_section',
             toggleId: 'edit_section_toggle',
             wrapId: 'edit_section_wrap',
@@ -1125,7 +1222,13 @@
             if (editSuffix) { editSuffix.value = student.suffix || ''; }
             document.getElementById('edit_course').value = student.course || 'BSIT';
             document.getElementById('edit_year_level').value = student.year_level || '';
-            populateSectionOptions(editYearLevel, editSection, student.section || '');
+            document.getElementById('edit_semester').value = student.semester || '';
+            populateSectionOptions(editYearLevel, editSemester, editSection, student.section || '');
+            editSectionAdder?.sync();
+            // If semester was empty (legacy records), keep section disabled until semester is chosen.
+            if (!document.getElementById('edit_semester').value) {
+                populateSectionOptions(editYearLevel, editSemester, editSection, '');
+            }
             document.getElementById('edit_phone_number').value = student.phone_number || '';
             enforcePhoneNumberFormat(document.getElementById('edit_phone_number'));
             document.getElementById('edit_rfid_tag').value = student.rfid_tag || '';

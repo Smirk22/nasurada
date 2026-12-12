@@ -17,6 +17,7 @@ class Student extends Model
         'suffix',
         'course',
         'year_level',
+        'semester',
         'section',
         'phone_number',
         'rfid_tag',

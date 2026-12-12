@@ -53,7 +53,7 @@ class DeviceRfidScanTest extends TestCase
 
         $this->assertStringContainsString('Ana', $response->json('sms.message'));
         $this->assertSame(0, $uniSms->apiEntrySends);
-        $this->assertDatabaseCount('sent_messages', 0);
+        $this->assertDatabaseCount('sms_logs', 0);
     }
 
     public function test_unknown_card_tells_the_device_to_beep(): void

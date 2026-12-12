@@ -8,6 +8,7 @@ use App\Models\Student;
 use App\Models\StudentTemporaryPass;
 use App\Models\Visitor;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
@@ -193,7 +194,7 @@ class GuardController extends Controller
             $name = trim($student->first_name.' '.$student->last_name);
             $number = $student->student_number;
         } elseif ($studentPass) {
-            $name = $studentPass->student_name;
+            $name = $log->pass_holder_name ?? $studentPass->student_name;
             $number = 'Temporary Pass ID: '.$studentPass->id_number;
         } elseif ($visitor) {
             $name = $visitor->visitor_name;
@@ -234,7 +235,7 @@ class GuardController extends Controller
     {
         $validated = $request->validate([
             'visitor_name' => 'required|string|max:255',
-            'id_type' => 'required|in:drivers_license,passport,national_id,registration_card',
+            'id_type' => 'required|in:national_id,umid,drivers_license,passport,postal_id,voters_id,prc_id,philhealth_id,pagibig_id,sss_id,gsis_id,tin_id,senior_citizen_id,pwd_id,solo_parent_id,barangay_id,company_id,school_id,acr_icard,ofw_id,sirb,registration_card',
             'id_number' => 'required|string|max:50',
             'visiting_department' => 'required|string|max:255',
             'rfid_tag' => 'required|string|max:32',
@@ -322,7 +323,7 @@ class GuardController extends Controller
             'id_type' => 'required|in:school_id,student_id,drivers_license,passport,national_id,registration_card',
             'id_number' => 'required|string|max:50',
             'visiting_department' => 'required|string|max:255',
-            'reason' => 'required|in:loss_rfid,loss_id,forgot_id,forgot_rfid,enrolling',
+            'reason' => 'required|in:loss_rfid,loss_of_rfid,loss_id,loss_of_id,forgot_id,forgot_rfid,enrolling',
             'rfid_tag' => 'required|string|max:32',
         ]);
 
@@ -380,6 +381,14 @@ class GuardController extends Controller
             ]);
         }
 
+        $tapDays = StudentTemporaryPass::tapDayCount($validated['student_name']);
+
+        if ($tapDays >= StudentTemporaryPass::MAX_TAP_DAYS) {
+            return redirect()->back()->withInput()->withErrors([
+                'student_name' => "This student has already tapped for {$tapDays} days using a student temporary pass. A student is only allowed ".StudentTemporaryPass::MAX_TAP_DAYS.' temporary pass days.',
+            ]);
+        }
+
         $data = [
             'student_name' => $validated['student_name'],
             'id_type' => $validated['id_type'],
@@ -415,6 +424,22 @@ class GuardController extends Controller
     }
 
     /**
+     * Remove a student temporary pass so its RFID tag can be reused. The
+     * record stays in the list so the student's tap history remains visible.
+     */
+    public function studentTemporaryPassDestroy(StudentTemporaryPass $studentPass): RedirectResponse
+    {
+        $this->authorizeGuardAccess();
+
+        $studentPass->update(['removed_at' => now()]);
+
+        return redirect()->back()->with(
+            'success',
+            "{$studentPass->student_name} was removed. Their RFID tag is now available, and their tap history stays in the list."
+        );
+    }
+
+    /**
      * Display visitor temporary pass registration and the full pass list.
      */
     public function visitorTemporaryPass()
@@ -442,14 +467,19 @@ class GuardController extends Controller
     {
         $this->authorizeGuardAccess();
 
-        $visitors = StudentTemporaryPass::active()
+        $visitors = StudentTemporaryPass::query()
             ->latest()
             ->paginate(self::VISITORS_PER_PAGE)
             ->withQueryString();
 
         return view('guards.visitors', [
             'visitors' => $visitors,
+            'activeCount' => StudentTemporaryPass::active()->count(),
             'removedCount' => StudentTemporaryPass::whereNotNull('removed_at')->count(),
+            'tapDayCounts' => StudentTemporaryPass::tapDayCounts(
+                $visitors->getCollection()->pluck('student_name')->all()
+            ),
+            'maxTapDays' => StudentTemporaryPass::MAX_TAP_DAYS,
             'assignedRfidOwners' => $this->assignedRfidOwners(),
         ]);
     }

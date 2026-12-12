@@ -18,7 +18,6 @@
             {{ $siteName ?? config('app.name') }} is undergoing scheduled maintenance.
             Please try again shortly.
         </p>
-        <p class="text-xs text-gray-400 mt-6">If you are a Super Admin, sign in to turn maintenance mode off.</p>
         <a href="{{ route('login') }}" class="inline-block mt-4 px-5 py-2 bg-ieti-green hover:bg-green-800 text-white rounded-lg text-sm font-semibold transition">
             Go to sign in
         </a>

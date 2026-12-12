@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Middleware\EnforceIdleTimeout;
-use App\Http\Middleware\EnsureSystemAvailable;
 use App\Http\Middleware\EnsureTemporaryPasswordChanged;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -28,7 +27,6 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             PreventBackHistory::class,
-            EnsureSystemAvailable::class,
             EnsureTemporaryPasswordChanged::class,
             EnforceIdleTimeout::class,
         ]);

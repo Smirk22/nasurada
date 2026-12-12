@@ -79,6 +79,82 @@
             box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .15);
             overflow: hidden;
         }
+
+        .id-type-select {
+            position: relative;
+        }
+
+        .id-type-trigger {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .5rem;
+            padding-right: .75rem;
+            text-align: left;
+            background-color: #fff;
+            background-image: none;
+            cursor: pointer;
+        }
+
+        .id-type-trigger.is-invalid {
+            border-color: #dc3545;
+        }
+
+        .id-type-caret {
+            font-size: .75rem;
+            color: #6c757d;
+            transition: transform .15s ease;
+        }
+
+        .id-type-trigger[aria-expanded="true"] .id-type-caret {
+            transform: rotate(180deg);
+        }
+
+        /* Anchored to the field so it stays directly below it and moves with
+           the page while scrolling. */
+        .id-type-list {
+            position: absolute;
+            top: calc(100% + .25rem);
+            left: 0;
+            right: 0;
+            z-index: 1090;
+            margin: 0;
+            padding: .25rem 0;
+            list-style: none;
+            background: #fff;
+            border: 1px solid #dee2e6;
+            border-radius: .5rem;
+            box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .15);
+            max-height: 320px;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }
+
+        .id-type-list[hidden] {
+            display: none;
+        }
+
+        .id-type-option {
+            padding: .5rem .75rem;
+            font-size: .95rem;
+            color: #212529;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .id-type-option:hover,
+        .id-type-option.is-active {
+            background-color: #e9f5ee;
+            color: var(--ieti-green);
+        }
+
+        .id-type-option[aria-selected="true"] {
+            font-weight: 600;
+            background-color: #e9f5ee;
+            color: var(--ieti-green);
+        }
     </style>
 </head>
 <body class="font-sans min-h-screen">
@@ -228,20 +304,46 @@
 
                                     <!-- ID Type & Number -->
                                     <div class="col-12 col-md-6">
-                                        <label class="form-label small fw-semibold text-secondary" for="id_type">ID Type</label>
-                                        <select name="id_type" id="id_type" required class="form-select">
-                                            <option value="">Select ID</option>
-                                            <option value="drivers_license">Driver's License</option>
-                                            <option value="passport">Passport</option>
-                                            <option value="national_id">National ID</option>
-                                            <option value="registration_card">Registration Card</option>
-                                        </select>
+                                        <label class="form-label small fw-semibold text-secondary" for="id_type_trigger">ID Type</label>
+                                        <div class="id-type-select" id="id_type_field">
+                                            <input type="hidden" name="id_type" id="id_type" value="">
+                                            <button type="button" class="form-select id-type-trigger" id="id_type_trigger"
+                                                    aria-haspopup="listbox" aria-expanded="false" aria-controls="id_type_list"
+                                                    aria-required="true">
+                                                <span class="id-type-label text-muted" id="id_type_label">Select ID</span>
+                                                <i class="bi bi-chevron-down id-type-caret" aria-hidden="true"></i>
+                                            </button>
+                                            <ul class="id-type-list" id="id_type_list" role="listbox" aria-label="ID Type" hidden>
+                                                <li role="option" class="id-type-option" data-value="national_id" tabindex="-1">National ID (PhilSys)</li>
+                                                <li role="option" class="id-type-option" data-value="umid" tabindex="-1">UMID (Unified Multi-Purpose ID)</li>
+                                                <li role="option" class="id-type-option" data-value="drivers_license" tabindex="-1">Driver's License</li>
+                                                <li role="option" class="id-type-option" data-value="passport" tabindex="-1">Passport</li>
+                                                <li role="option" class="id-type-option" data-value="postal_id" tabindex="-1">Postal ID</li>
+                                                <li role="option" class="id-type-option" data-value="voters_id" tabindex="-1">Voter's ID / Certification</li>
+                                                <li role="option" class="id-type-option" data-value="prc_id" tabindex="-1">PRC ID</li>
+                                                <li role="option" class="id-type-option" data-value="philhealth_id" tabindex="-1">PhilHealth ID</li>
+                                                <li role="option" class="id-type-option" data-value="pagibig_id" tabindex="-1">Pag-IBIG ID</li>
+                                                <li role="option" class="id-type-option" data-value="sss_id" tabindex="-1">SSS ID</li>
+                                                <li role="option" class="id-type-option" data-value="gsis_id" tabindex="-1">GSIS ID</li>
+                                                <li role="option" class="id-type-option" data-value="tin_id" tabindex="-1">TIN ID</li>
+                                                <li role="option" class="id-type-option" data-value="senior_citizen_id" tabindex="-1">Senior Citizen ID</li>
+                                                <li role="option" class="id-type-option" data-value="pwd_id" tabindex="-1">PWD ID</li>
+                                                <li role="option" class="id-type-option" data-value="solo_parent_id" tabindex="-1">Solo Parent ID</li>
+                                                <li role="option" class="id-type-option" data-value="barangay_id" tabindex="-1">Barangay ID</li>
+                                                <li role="option" class="id-type-option" data-value="company_id" tabindex="-1">Company / Employee ID</li>
+                                                <li role="option" class="id-type-option" data-value="school_id" tabindex="-1">School / Student ID</li>
+                                                <li role="option" class="id-type-option" data-value="acr_icard" tabindex="-1">ACR I-Card</li>
+                                                <li role="option" class="id-type-option" data-value="ofw_id" tabindex="-1">OFW / OWWA ID</li>
+                                                <li role="option" class="id-type-option" data-value="sirb" tabindex="-1">Seafarer's Book (SIRB)</li>
+                                                <li role="option" class="id-type-option" data-value="registration_card" tabindex="-1">Registration Card</li>
+                                            </ul>
+                                        </div>
                                     </div>
                                     <div class="col-12 col-md-6">
                                         <label class="form-label small fw-semibold text-secondary" for="id_number">ID Number</label>
                                         <input type="text" name="id_number" id="id_number" required
                                                class="form-control" placeholder="ID #"
-                                               inputmode="numeric" pattern="[0-9]*" data-numbers-only>
+                                               inputmode="text" autocomplete="off" data-id-number>
                                     </div>
 
                                     <!-- Visiting -->
@@ -547,9 +649,162 @@
             closeVisitorRfidDropdown();
         });
 
+        // Custom ID Type dropdown. It is positioned below the field when it
+        // opens and is kept fixed in the viewport so scrolling the page does
+        // not move it while it is open.
+        (function initIdTypeDropdown() {
+            const field = document.getElementById('id_type_field');
+            const trigger = document.getElementById('id_type_trigger');
+            const hiddenInput = document.getElementById('id_type');
+            const label = document.getElementById('id_type_label');
+            const list = document.getElementById('id_type_list');
+
+            if (!field || !trigger || !hiddenInput || !label || !list) {
+                return;
+            }
+
+            const options = Array.from(list.querySelectorAll('.id-type-option'));
+            let activeIndex = -1;
+
+            function setActive(index) {
+                if (!options.length) {
+                    return;
+                }
+
+                activeIndex = (index + options.length) % options.length;
+
+                options.forEach(function (option, optionIndex) {
+                    option.classList.toggle('is-active', optionIndex === activeIndex);
+                });
+
+                if (options[activeIndex]) {
+                    options[activeIndex].scrollIntoView({ block: 'nearest' });
+                }
+            }
+
+            function selectOption(option) {
+                if (!option) {
+                    return;
+                }
+
+                hiddenInput.value = option.dataset.value;
+                label.textContent = option.textContent.trim();
+                label.classList.remove('text-muted');
+                trigger.classList.remove('is-invalid');
+
+                options.forEach(function (item) {
+                    item.setAttribute('aria-selected', item === option ? 'true' : 'false');
+                });
+
+                close();
+            }
+
+            function open() {
+                list.hidden = false;
+                trigger.setAttribute('aria-expanded', 'true');
+
+                const selectedIndex = options.findIndex(function (option) {
+                    return option.dataset.value === hiddenInput.value;
+                });
+
+                setActive(selectedIndex >= 0 ? selectedIndex : 0);
+            }
+
+            function close() {
+                list.hidden = true;
+                trigger.setAttribute('aria-expanded', 'false');
+                activeIndex = -1;
+                options.forEach(function (option) {
+                    option.classList.remove('is-active');
+                });
+            }
+
+            trigger.addEventListener('click', function (event) {
+                event.preventDefault();
+
+                if (list.hidden) {
+                    open();
+                } else {
+                    close();
+                }
+            });
+
+            trigger.addEventListener('keydown', function (event) {
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+
+                    if (list.hidden) {
+                        open();
+                        return;
+                    }
+
+                    setActive(activeIndex + (event.key === 'ArrowDown' ? 1 : -1));
+                } else if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+
+                    if (list.hidden) {
+                        open();
+                    } else {
+                        selectOption(options[activeIndex]);
+                    }
+                } else if (event.key === 'Escape') {
+                    close();
+                }
+            });
+
+            options.forEach(function (option) {
+                option.addEventListener('click', function () {
+                    selectOption(option);
+                });
+            });
+
+            list.addEventListener('keydown', function (event) {
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setActive(activeIndex + (event.key === 'ArrowDown' ? 1 : -1));
+                } else if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    selectOption(options[activeIndex]);
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    close();
+                    trigger.focus();
+                }
+            });
+
+            // Close on outside click only.
+            document.addEventListener('click', function (event) {
+                if (!list.hidden && !field.contains(event.target) && !list.contains(event.target)) {
+                    close();
+                }
+            });
+
+            // The hidden input is not checked by native "required" validation,
+            // so block submission until an ID type is chosen.
+            visitorForm.addEventListener('submit', function (event) {
+                if (!hiddenInput.value) {
+                    event.preventDefault();
+                    trigger.classList.add('is-invalid');
+                    open();
+                    trigger.focus();
+                }
+            });
+
+            visitorForm.addEventListener('reset', function () {
+                hiddenInput.value = '';
+                label.textContent = 'Select ID';
+                label.classList.add('text-muted');
+                trigger.classList.remove('is-invalid');
+                options.forEach(function (option) {
+                    option.setAttribute('aria-selected', 'false');
+                });
+                close();
+            });
+        })();
+
         // Full Name accepts letters (plus spaces and common name punctuation).
         const visitorNameField = document.querySelector('[data-letters-only]');
-        const visitorIdNumberField = document.querySelector('[data-numbers-only]');
+        const visitorIdNumberField = document.querySelector('[data-id-number]');
 
         if (visitorNameField) {
             visitorNameField.addEventListener('input', function () {
@@ -557,10 +812,11 @@
             });
         }
 
-        // ID Number accepts digits only.
+        // ID Number accepts letters, digits, spaces and hyphens so government IDs
+        // such as passports, PRC IDs and UMIDs can be entered.
         if (visitorIdNumberField) {
             visitorIdNumberField.addEventListener('input', function () {
-                this.value = this.value.replace(/\D/g, '');
+                this.value = this.value.replace(/[^A-Za-z0-9\s-]/g, '');
             });
         }
     </script>

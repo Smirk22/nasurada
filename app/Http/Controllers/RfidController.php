@@ -189,7 +189,9 @@ class RfidController extends Controller
 
         $owner = null;
 
-        if ($log->card_uid) {
+        if ($log->pass_holder_name) {
+            $owner = $log->pass_holder_name;
+        } elseif ($log->card_uid) {
             $cardUid = strtoupper(preg_replace('/\s+/', '', $log->card_uid));
             $student = Student::whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$cardUid])->first();
 
@@ -248,6 +250,10 @@ class RfidController extends Controller
             ? EntryLog::PASS_VISITOR
             : EntryLog::PASS_STUDENT_TEMPORARY;
 
+        $isVisitor = $temporaryPass instanceof Visitor;
+        $holderName = $isVisitor ? null : $temporaryPass->student_name;
+        $holderKey = $isVisitor ? null : StudentTemporaryPass::normalizeName($holderName);
+
         $todayLog = EntryLog::whereRaw("UPPER(REPLACE(card_uid, ' ', '')) = ?", [$uid])
             ->where('pass_type', $passType)
             ->where('date', $today)
@@ -259,6 +265,8 @@ class RfidController extends Controller
             if (is_null($todayLog->time_out)) {
                 $todayLog->update([
                     'time_out' => $now->format('H:i:s'),
+                    'pass_holder_name' => $holderName,
+                    'pass_holder_key' => $holderKey,
                 ]);
 
                 // A temporary pass ends when the holder taps out, so release the
@@ -270,6 +278,8 @@ class RfidController extends Controller
                 $todayLog->update([
                     'time_in' => $now->format('H:i:s'),
                     'time_out' => null,
+                    'pass_holder_name' => $holderName,
+                    'pass_holder_key' => $holderKey,
                 ]);
                 $action = 'time_in';
             }
@@ -277,6 +287,8 @@ class RfidController extends Controller
             EntryLog::create([
                 'card_uid' => $uid,
                 'pass_type' => $passType,
+                'pass_holder_name' => $holderName,
+                'pass_holder_key' => $holderKey,
                 'date' => $today,
                 'time_in' => $now->format('H:i:s'),
                 'time_out' => null,
@@ -284,8 +296,6 @@ class RfidController extends Controller
             ]);
             $action = 'time_in';
         }
-
-        $isVisitor = $temporaryPass instanceof Visitor;
 
         return response()->json([
             'status' => 'success',

@@ -355,7 +355,7 @@
                             <div class="flex items-center justify-between gap-3">
                                 <div>
                                     <h2 class="text-lg font-bold text-slate-900">Recent Student Activity</h2>
-                                    <p class="text-xs text-slate-500 mt-0.5">Latest student-record changes from registrar activity.</p>
+                                    <p class="text-xs text-slate-500 mt-0.5">Latest student-record changes recorded through the registrar module.</p>
                                 </div>
                                 <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
                                     {{ $recentActivities->total() }} total
@@ -511,7 +511,7 @@
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
                                 <h2 class="text-lg font-bold text-slate-900">Export Reports</h2>
-                                <p class="text-xs text-slate-500 mt-0.5">Download a student report with the same format as the student records export.</p>
+                                <p class="text-xs text-slate-500 mt-0.5">Download a summary report of enrollment, sections, and RFID/card status.</p>
                             </div>
                             <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
                                 {{ $totalStudents }} total record{{ $totalStudents === 1 ? '' : 's' }}
@@ -531,8 +531,8 @@
                             </div>
                             <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
                                 <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Contents</p>
-                                <p class="mt-1 text-sm font-bold text-slate-800">Student records</p>
-                                <p class="text-[11px] text-slate-400 mt-1">Same columns as Student Records export</p>
+                                <p class="mt-1 text-sm font-bold text-slate-800">Summary totals</p>
+                                <p class="text-[11px] text-slate-400 mt-1">Enrollment, section and RFID counts only</p>
                             </div>
                         </div>
 
@@ -548,7 +548,7 @@
                     </div>
 
                     <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                        The student records and reports exports use the same format and include student number, name, course, year and section, phone number, RFID tag, status, school year, enrollment confirmation, card type, validity date, photo path, and timestamps.
+                        The Student Records export lists every student with full details. The Student Reports export is a summary of enrollment, students by year and section, and RFID/card status totals.
                     </div>
                 </section>
             </main>
