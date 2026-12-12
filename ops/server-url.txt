@@ -1,0 +1,8 @@
+# IETI SEVS shared server address.
+#
+# Put this file on the CLIENT device - the one that should NOT start its own
+# database. On the HOST device, run the normal "IETI SEVS" shortcut instead.
+#
+# Use the base address only (no /login, no trailing slash).
+# Replace 192.168.100.2 with the host device's current LAN IP.
+http://192.168.100.71:8000

@@ -83,6 +83,8 @@ On a freshly copied folder, the first launch may take a few minutes with no visi
 
 A small popup also shows a LAN address (like `http://192.168.x.x:8000/login`). Use that address if you want to open the system from a **phone or another PC on the same Wi‑Fi/network**. If it cannot connect, run `ops\allow-lan-access.bat` on the PC that is running the system and confirm the Windows Firewall prompt.
 
+> **Two PCs must share one database.** Do not run the same shortcut on both devices and expect them to sync — each copy starts its own local server with its own `database.sqlite`. Run the app on **one host** and open that host's LAN address from the other device. See `ops\SHARE-DATABASE.md` for the setup, and use `ops\connect-to-server.bat` or the **IETI SEVS (Connect to Host)** shortcut on the client device.
+
 Log in with one of the accounts from the copied database. After moving, it is a good idea to create a fresh backup (Admin Dashboard → Database Backups → Backup Now).
 
 ## 5. If something goes wrong
