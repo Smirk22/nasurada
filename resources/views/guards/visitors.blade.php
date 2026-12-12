@@ -177,8 +177,8 @@
                         <div class="card page-card h-100 border-start border-4 border-primary">
                             <div class="card-body d-flex align-items-center justify-content-between">
                                 <div>
-                                    <p class="text-muted small fw-semibold mb-1">Registered Students</p>
-                                    <p class="display-6 fw-bold text-dark mb-0">{{ $visitors->count() }}</p>
+                                    <p class="text-muted small fw-semibold mb-1">Active Passes</p>
+                                    <p class="display-6 fw-bold text-dark mb-0">{{ $activeCount }}</p>
                                 </div>
                                 <span class="stat-icon bg-primary-subtle text-primary">
                                     <i class="bi bi-people-fill"></i>
@@ -207,14 +207,19 @@
                         <h2 class="h5 fw-bold text-dark mb-3">
                             <i class="bi bi-person-vcard text-success me-2"></i>Student Temporary Pass
                         </h2>
+                        <p class="text-muted small mb-3">
+                            A student may use a temporary pass for up to
+                            <strong>{{ $maxTapDays }} tap days</strong>. Once the limit is reached,
+                            the same student name can no longer be registered.
+                        </p>
 
                         <form id="temporaryPassForm" action="{{ route('guard.temporary-pass.store') }}" method="POST" class="row g-3">
                             @csrf
 
                             <!-- Full Name -->
                             <div class="col-12">
-                                <label class="form-label small fw-semibold text-secondary" for="visitor_name">Student Name</label>
-                                <input type="text" name="visitor_name" id="visitor_name" required
+                                <label class="form-label small fw-semibold text-secondary" for="student_name">Student Name</label>
+                                <input type="text" name="student_name" id="student_name" required
                                        class="form-control" placeholder="Student name" autocomplete="name" data-letters-only>
                             </div>
 
@@ -226,6 +231,8 @@
                                     <option value="school_id">School ID</option>
                                     <option value="student_id">Student ID</option>
                                     <option value="national_id">National ID</option>
+                                    <option value="drivers_license">Driver's License</option>
+                                    <option value="passport">Passport</option>
                                     <option value="registration_card">Registration Card</option>
                                 </select>
                             </div>
@@ -252,8 +259,8 @@
                                 <label class="form-label small fw-semibold text-secondary" for="reason">Reason</label>
                                 <select name="reason" id="reason" required class="form-select">
                                     <option value="">Select reason</option>
-                                    <option value="loss_rfid">Loss RFID</option>
-                                    <option value="loss_id">Loss ID</option>
+                                    <option value="loss_of_rfid">Loss of RFID</option>
+                                    <option value="loss_of_id">Loss of ID</option>
                                     <option value="forgot_id">Forgot ID</option>
                                     <option value="forgot_rfid">Forgot RFID</option>
                                     <option value="enrolling">Enrolling</option>
@@ -301,7 +308,8 @@
                             <i class="bi bi-list-check text-success me-2"></i>Student Temporary Pass List
                         </h2>
                         <p class="text-muted small mb-0">
-                            Removing a student frees their RFID tag. Until it is assigned to a new student, scanning it shows as an unregistered tag.
+                            Every pass is kept here, including removed ones, so each student's tap days stay visible.
+                            Removing a pass frees its RFID tag for reuse.
                         </p>
                     </div>
 
@@ -315,63 +323,89 @@
                                     <th class="py-3">Visiting</th>
                                     <th class="py-3">Reason</th>
                                     <th class="py-3">RFID Tag</th>
+                                    <th class="py-3">Taps / Days</th>
+                                    <th class="py-3">Status</th>
                                     <th class="py-3">Registered</th>
                                     <th class="py-3 pe-4 text-end">Action</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse($visitors as $visitor)
+                                @forelse($visitors as $pass)
+                                    @php
+                                        $nameKey = \App\Models\StudentTemporaryPass::normalizeName($pass->student_name);
+                                        $tapDays = $tapDayCounts[$nameKey] ?? 0;
+                                        $limitReached = $tapDays >= $maxTapDays;
+                                    @endphp
                                     <tr>
                                         <td class="ps-4">
                                             <div class="d-flex align-items-center gap-2">
                                                 <span class="student-avatar">
-                                                    {{ strtoupper(substr($visitor->visitor_name, 0, 1)) }}
+                                                    {{ strtoupper(substr($pass->student_name, 0, 1)) }}
                                                 </span>
                                                 <div>
-                                                    <div class="fw-semibold text-dark">{{ $visitor->visitor_name }}</div>
+                                                    <div class="fw-semibold text-dark">{{ $pass->student_name }}</div>
                                                     <span class="badge text-bg-info">Student</span>
                                                 </div>
                                             </div>
                                         </td>
                                         <td class="text-muted">
-                                            {{ match($visitor->id_type) {
+                                            {{ match($pass->id_type) {
                                                 'drivers_license' => "Driver's License",
                                                 'passport' => 'Passport',
                                                 'national_id' => 'National ID',
                                                 'registration_card' => 'Registration Card',
                                                 'school_id' => 'School ID',
                                                 'student_id' => 'Student ID',
-                                                default => ucfirst(str_replace('_', ' ', $visitor->id_type)),
+                                                default => ucfirst(str_replace('_', ' ', $pass->id_type)),
                                             } }}
                                         </td>
-                                        <td class="text-muted">{{ $visitor->id_number }}</td>
+                                        <td class="text-muted">{{ $pass->id_number }}</td>
                                         <td class="text-muted">
-                                            {{ ucfirst(str_replace('_', ' ', $visitor->visiting_department)) }}
+                                            {{ ucfirst(str_replace('_', ' ', $pass->visiting_department)) }}
                                         </td>
                                         <td class="text-muted">
-                                            {{ $visitor->reason ? ucfirst(str_replace('_', ' ', $visitor->reason)) : '—' }}
+                                            {{ $pass->reason ? ucfirst(str_replace('_', ' ', $pass->reason)) : '—' }}
                                         </td>
                                         <td>
-                                            <span class="badge text-bg-light border rfid-code">{{ $visitor->rfid_tag }}</span>
+                                            <span class="badge text-bg-light border rfid-code">{{ $pass->rfid_tag }}</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge {{ $limitReached ? 'text-bg-danger' : ($tapDays > 0 ? 'text-bg-warning' : 'text-bg-secondary') }}">
+                                                {{ $tapDays }} / {{ $maxTapDays }} {{ \Illuminate\Support\Str::plural('day', $tapDays) }}
+                                            </span>
+                                            <div class="small text-muted mt-1">
+                                                {{ $limitReached ? 'No more passes allowed' : ($maxTapDays - $tapDays).' '.\Illuminate\Support\Str::plural('day', $maxTapDays - $tapDays).' left' }}
+                                            </div>
+                                        </td>
+                                        <td>
+                                            @if($pass->isActive())
+                                                <span class="badge text-bg-success">Active</span>
+                                            @else
+                                                <span class="badge text-bg-secondary">Removed</span>
+                                            @endif
                                         </td>
                                         <td class="text-muted small">
-                                            {{ $visitor->created_at?->timezone(config('app.timezone'))->format('M j, Y g:i A') }}
+                                            {{ $pass->created_at?->timezone(config('app.timezone'))->format('M j, Y g:i A') }}
                                         </td>
                                         <td class="pe-4 text-end">
-                                            <form action="{{ route('guard.visitors.destroy', $visitor) }}" method="POST"
-                                                  class="d-inline"
-                                                  onsubmit="return confirm('Remove this student temporary pass? Their RFID tag will be released and treated as unregistered until it is assigned again.');">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="btn btn-sm btn-outline-danger">
-                                                    <i class="bi bi-person-dash me-1"></i>Remove
-                                                </button>
-                                            </form>
+                                            @if($pass->isActive())
+                                                <form action="{{ route('guard.student-temporary-pass.destroy', $pass) }}" method="POST"
+                                                      class="d-inline"
+                                                      onsubmit="return confirm('Remove this student temporary pass? Their RFID tag will be released and treated as unregistered until it is assigned again.');">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                        <i class="bi bi-person-dash me-1"></i>Remove
+                                                    </button>
+                                                </form>
+                                            @else
+                                                <span class="text-muted small">—</span>
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="7" class="py-5 text-center text-muted">
+                                        <td colspan="10" class="py-5 text-center text-muted">
                                             <i class="bi bi-person-plus fs-3 d-block mb-2"></i>
                                             No student temporary passes yet. Register a student using the form above.
                                         </td>
@@ -379,6 +413,10 @@
                                 @endforelse
                             </tbody>
                         </table>
+                    </div>
+
+                    <div class="d-flex justify-content-center mt-3 px-3 pb-3">
+                        {{ $visitors->onEachSide(1)->links('pagination::bootstrap-5') }}
                     </div>
                 </div>
 
@@ -654,5 +692,7 @@
             });
         }
     </script>
+    @include('partials.idle-logout')
+
 </body>
 </html>

@@ -96,7 +96,6 @@ class SuperAdminController extends Controller
             'backup_keep' => (int) Setting::value('backup_keep', config('backup.keep', 14)),
             'backup_include_photos' => Setting::boolean('backup_include_photos', (bool) config('backup.include_photos', true)),
             'backup_include_env' => Setting::boolean('backup_include_env', (bool) config('backup.include_env', true)),
-            'maintenance_mode' => Setting::boolean('maintenance_mode', false),
         ];
 
         return view('superadmin.dashboard', compact(
@@ -199,18 +198,16 @@ class SuperAdminController extends Controller
             'backup_keep' => ['required', 'integer', 'min:1', 'max:90'],
             'backup_include_photos' => ['sometimes', 'boolean'],
             'backup_include_env' => ['sometimes', 'boolean'],
-            'maintenance_mode' => ['sometimes', 'boolean'],
         ]);
 
         Setting::put('site_name', $validated['site_name']);
         Setting::put('backup_keep', $validated['backup_keep']);
         Setting::put('backup_include_photos', $request->boolean('backup_include_photos'));
         Setting::put('backup_include_env', $request->boolean('backup_include_env'));
-        Setting::put('maintenance_mode', $request->boolean('maintenance_mode'));
 
         ActivityLog::log(
             'Updated System Settings',
-            'Updated site name, backup options and maintenance mode'
+            'Updated site name and backup options'
         );
 
         return redirect()->to(route('superadmin.dashboard').'#settings')

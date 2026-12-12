@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
@@ -25,6 +26,10 @@ Route::post('/two-factor-verify', [AuthController::class, 'verifyTwoFactorChalle
 Route::post('/two-factor-verify/cancel', [AuthController::class, 'cancelTwoFactorChallenge'])->name('two-factor.challenge.cancel');
 
 // Use Fortify's logout to avoid route conflicts; AuthController::logout still available if needed
+
+// Keeps the server-side idle timeout in sync with real mouse/keyboard activity.
+// Background polling does not call this, so an unattended page still expires.
+Route::middleware(['auth'])->post('/activity/ping', [ActivityController::class, 'ping'])->name('activity.ping');
 
 // Forced password change after temporary password login (one-time use)
 Route::middleware(['auth'])->group(function () {
@@ -86,6 +91,7 @@ Route::middleware(['auth', 'role:SuperAdmin,Admin,Registrar'])->group(function (
     Route::get('/registrar/students/export', [RegistrarController::class, 'exportStudents'])->name('registrar.students.export');
     Route::get('/registrar/reports/export', [RegistrarController::class, 'exportReports'])->name('registrar.reports.export');
     Route::post('/registrar/students', [RegistrarController::class, 'store'])->name('registrar.students.store');
+    Route::post('/registrar/sections', [RegistrarController::class, 'storeSection'])->name('registrar.sections.store');
     Route::put('/registrar/students/{student}', [RegistrarController::class, 'update'])->name('registrar.students.update');
     Route::post('/registrar/students/{student}/photo', [RegistrarController::class, 'updatePhoto'])->name('registrar.students.photo');
     Route::delete('/registrar/students/{student}', [RegistrarController::class, 'destroy'])->name('registrar.students.destroy');
@@ -115,6 +121,7 @@ Route::middleware(['auth', 'role:Admin,Security'])->prefix('Security')->group(fu
     Route::post('/temporary-pass', [GuardController::class, 'studentTemporaryPassStore'])->name('guard.temporary-pass.store');
     Route::get('/visitor-temporary-pass', [GuardController::class, 'visitorTemporaryPass'])->name('guard.visitor-temporary-pass.index');
     Route::get('/visitors', [GuardController::class, 'visitors'])->name('guard.visitors.index');
+    Route::delete('/student-temporary-passes/{studentPass}', [GuardController::class, 'studentTemporaryPassDestroy'])->name('guard.student-temporary-pass.destroy');
     Route::delete('/visitors/{visitor}', [GuardController::class, 'visitorDestroy'])->name('guard.visitors.destroy');
     Route::get('/kiosk', [GuardController::class, 'kiosk'])->name('guard.kiosk');
     Route::get('/kiosk/latest', [GuardController::class, 'latestScan'])->name('guard.kiosk.latest');

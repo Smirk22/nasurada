@@ -512,7 +512,6 @@
                                                                     </span>
                                                                     <span class="text-muted text-nowrap">{{ $sent->sent_at?->format('g:i A') }}</span>
                                                                 </div>
-                                                                <div class="text-muted">{{ $sent->recipient }}</div>
                                                                 <div class="text-muted" style="white-space: normal;">{{ $sent->message }}</div>
                                                             </div>
                                                         @empty
@@ -639,6 +638,8 @@
             }
         });
     </script>
+
+    @include('partials.idle-logout')
 
 </body>
 </html>

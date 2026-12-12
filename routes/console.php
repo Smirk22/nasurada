@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -13,4 +13,10 @@ Artisan::command('inspire', function () {
 // or a Windows Task Scheduler entry that runs "php artisan schedule:run" every minute.
 Schedule::command('backup:run')
     ->dailyAt('23:00')
+    ->withoutOverlapping();
+
+// Auto-timeout students who timed in but forgot to time out.
+// Runs at 10:00 PM (school closing time). Requires the scheduler to be running.
+Schedule::command('entry-logs:auto-timeout --time=22:00:00')
+    ->dailyAt('22:00')
     ->withoutOverlapping();

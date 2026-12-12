@@ -46,12 +46,6 @@
                 </div>
             @endif
 
-            @if($settings['maintenance_mode'])
-                <div class="bg-amber-100 border border-amber-400 text-amber-900 px-4 py-3 rounded-xl shadow-sm shrink-0 text-sm">
-                    <strong>Maintenance mode is ON.</strong> Only Super Admins can sign in right now. Turn it off in the Settings tab when you are done.
-                </div>
-            @endif
-
             <!-- Tabs -->
             <div class="flex flex-wrap gap-2 shrink-0">
                 @foreach(['overview' => 'Overview', 'accounts' => 'Accounts', 'activity' => 'Audit Log', 'access' => 'Access Logs', 'backups' => 'Backups', 'settings' => 'Settings'] as $key => $label)
@@ -106,7 +100,7 @@
 
                 <div class="bg-white rounded-2xl p-5 shadow border border-gray-100">
                     <h2 class="text-lg font-bold text-gray-800">System Health</h2>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                         <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
                             <p class="text-[11px] font-semibold uppercase text-gray-500">Locked Accounts</p>
                             <p class="mt-1 text-sm font-bold text-gray-800">{{ $stats['locked_accounts'] }}</p>
@@ -115,12 +109,6 @@
                             <p class="text-[11px] font-semibold uppercase text-gray-500">Latest Backup</p>
                             <p class="mt-1 text-sm font-bold text-gray-800">
                                 {{ $backupFiles ? $backupFiles[0]['created_at']->diffForHumans() : 'Never' }}
-                            </p>
-                        </div>
-                        <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                            <p class="text-[11px] font-semibold uppercase text-gray-500">Maintenance Mode</p>
-                            <p class="mt-1 text-sm font-bold {{ $settings['maintenance_mode'] ? 'text-amber-600' : 'text-emerald-700' }}">
-                                {{ $settings['maintenance_mode'] ? 'Enabled' : 'Disabled' }}
                             </p>
                         </div>
                     </div>
@@ -390,13 +378,6 @@
                                 <span class="block text-xs text-gray-500">Required to decrypt two-factor secrets. Keep archives private.</span>
                             </span>
                         </label>
-                        <label class="flex items-start space-x-3 p-3 rounded-xl border border-amber-200 bg-amber-50 cursor-pointer">
-                            <input type="checkbox" name="maintenance_mode" value="1" {{ $settings['maintenance_mode'] ? 'checked' : '' }} class="mt-0.5 h-4 w-4 accent-amber-600">
-                            <span>
-                                <span class="block text-sm font-semibold text-amber-900">Maintenance mode</span>
-                                <span class="block text-xs text-amber-800">Shows a maintenance page to everyone except Super Admins. Sign-in stays open.</span>
-                            </span>
-                        </label>
                     </div>
 
                     <div class="flex justify-end">
@@ -616,5 +597,7 @@
         });
     }
 </script>
+    @include('partials.idle-logout')
+
 </body>
 </html>

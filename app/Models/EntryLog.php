@@ -27,6 +27,8 @@ class EntryLog extends Model
         'student_id',
         'card_uid',
         'pass_type',
+        'pass_holder_name',
+        'pass_holder_key',
         'date',
         'time_in',
         'time_out',
@@ -66,6 +68,25 @@ class EntryLog extends Model
     public function visitor(): HasOne
     {
         return $this->hasOne(Visitor::class, 'rfid_tag', 'card_uid');
+    }
+
+    /**
+     * Which tap day (1-based) this student temporary-pass scan represents.
+     * Multiple taps on the same day share the same day number.
+     */
+    public function tapDayNumber(): ?int
+    {
+        if ($this->pass_type !== self::PASS_STUDENT_TEMPORARY || ! $this->pass_holder_key) {
+            return null;
+        }
+
+        return (int) self::query()
+            ->where('pass_type', self::PASS_STUDENT_TEMPORARY)
+            ->where('status', 'granted')
+            ->where('pass_holder_key', $this->pass_holder_key)
+            ->whereDate('date', '<=', $this->date)
+            ->distinct()
+            ->count('date');
     }
 
     /**

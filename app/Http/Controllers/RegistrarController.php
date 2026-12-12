@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\EntryLog;
+use App\Models\Setting;
 use App\Models\Student;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -21,21 +23,31 @@ class RegistrarController extends Controller
     private const STUDENTS_PER_PAGE = 25;
 
     /**
-     * Allowed sections for each year level.
+     * Default allowed sections for each year level and semester.
      *
-     * @var array<int, array<int, string>>
+     * @var array<int, array<string, array<int, string>>>
      */
-    private const SECTIONS_BY_YEAR = [
-        1 => ['S1A1', 'S1B1', 'S1C1'],
-        2 => ['S3B1', 'S3C1'],
-        3 => ['S5B2', 'S5C2'],
-        4 => ['S7C3', 'S7C4'],
+    private const DEFAULT_SECTIONS_BY_YEAR_SEMESTER = [
+        1 => ['1st Semester' => ['S1A1', 'S1B1', 'S1C1'], '2nd Semester' => ['S1A1', 'S1B1', 'S1C1']],
+        2 => ['1st Semester' => ['S3B1', 'S3C1'], '2nd Semester' => ['S3B1', 'S3C1']],
+        3 => ['1st Semester' => ['S5B2', 'S5C2'], '2nd Semester' => ['S5B2', 'S5C2']],
+        4 => ['1st Semester' => ['S7C3', 'S7C4'], '2nd Semester' => ['S7C3', 'S7C4']],
     ];
+
+    private const SECTIONS_SETTING_KEY = 'student_sections_by_year_semester';
+
+    private const LEGACY_SECTIONS_SETTING_KEY = 'student_sections_by_year';
+
+    /**
+     * @var array<int, string>
+     */
+    private const SEMESTERS = ['1st Semester', '2nd Semester'];
 
     public function dashboard()
     {
         $totalStudents = Student::count();
-        $sections = collect(self::SECTIONS_BY_YEAR)->flatten()->all();
+        $sectionsByYearSemester = $this->sectionsByYearSemester();
+        $sections = collect($sectionsByYearSemester)->flatten(2)->unique()->values()->all();
         $entriesToday = EntryLog::whereDate('date', today())
             ->where('status', 'granted')
             ->count();
@@ -68,17 +80,27 @@ class RegistrarController extends Controller
             ->groupBy('status')
             ->pluck('total', 'status');
 
-        // Recent student-related activity
+        // Recent student-related activity. Super Admin and Admin accounts can
+        // use the registrar pages, so keep their student-record changes here
+        // too instead of hiding the action just because of who performed it.
         $recentActivities = ActivityLog::query()
             ->where(function ($q) {
                 $q->where('action', 'like', '%Student%')
                     ->orWhere('action', 'End of Semester Triggered');
             })
-            // Administrative actions belong in the Admin / Super Admin audit
-            // logs, not in the Registrar's recent student activity.
-            ->whereRaw("LOWER(COALESCE(role, '')) NOT IN (?, ?)", ['admin', 'superadmin'])
             ->latest()
-            ->take(10)
+            ->paginate(5, ['*'], 'activity_page')
+            ->withQueryString();
+
+        // Students who timed in today but have not timed out yet.
+        $notTimedOutToday = EntryLog::query()
+            ->whereDate('date', today())
+            ->where('status', 'granted')
+            ->whereNotNull('time_in')
+            ->whereNull('time_out')
+            ->whereNotNull('student_id')
+            ->with('student:id,student_number,first_name,last_name,year_level,section')
+            ->orderByDesc('time_in')
             ->get();
 
         return view('rdashboard', compact(
@@ -88,7 +110,8 @@ class RegistrarController extends Controller
             'sectionBreakdown',
             'entrySummaryToday',
             'enrollmentStatus',
-            'recentActivities'
+            'recentActivities',
+            'notTimedOutToday'
         ));
     }
 
@@ -117,12 +140,16 @@ class RegistrarController extends Controller
             ->value('student_number');
 
         $totalStudents = Student::count();
+        $sectionsByYearSemester = $this->sectionsByYearSemester();
+        $semesters = self::SEMESTERS;
 
         return view('registrar.students', compact(
             'students',
             'assignedRfidOwners',
             'latestStudentNumber',
-            'totalStudents'
+            'totalStudents',
+            'sectionsByYearSemester',
+            'semesters'
         ));
     }
 
@@ -159,6 +186,7 @@ class RegistrarController extends Controller
                 'Last Name',
                 'Course',
                 'Year Level',
+                'Semester',
                 'Section',
                 'Phone Number',
                 'RFID Tag',
@@ -184,6 +212,7 @@ class RegistrarController extends Controller
                     echo '<td>'.$escape($student->last_name).'</td>';
                     echo '<td>'.$escape($student->course).'</td>';
                     echo '<td>'.$escape($student->year_level).'</td>';
+                    echo '<td>'.$escape($student->semester).'</td>';
                     echo '<td>'.$escape($student->section).'</td>';
                     echo '<td style="mso-number-format:\@">'.$escape($student->phone_number).'</td>';
                     echo '<td style="mso-number-format:\@">'.$escape($student->rfid_tag).'</td>';
@@ -204,12 +233,15 @@ class RegistrarController extends Controller
     }
 
     /**
-     * Download a grouped CSV report of the student records, honouring the
-     * same section filter used by the student list and records export.
+     * Download a summary report of the student records as an Excel-compatible
+     * file, honouring the section filter. The report keeps its own summary
+     * content (enrollment, sections, and RFID/card totals) rather than
+     * duplicating the full student records export.
      */
     public function exportReports(Request $request): StreamedResponse
     {
         $generatedAt = now();
+
         $query = $this->filteredStudents($request);
 
         $section = $request->input('section');
@@ -242,6 +274,8 @@ class RegistrarController extends Controller
             ->pluck('total', 'card_type');
 
         $rows = [
+            ['IETI SEVS - STUDENT REPORTS'],
+            [],
             ['Generated At', $generatedAt->format('Y-m-d H:i:s')],
             ['Scope', $scope],
             [],
@@ -275,13 +309,47 @@ class RegistrarController extends Controller
             $rows[] = ['Card Type: '.($cardType ?: 'Unspecified'), $count];
         }
 
-        return $this->streamCsv(
-            'student_reports_'.$generatedAt->format('Ymd_His').'.csv',
-            ['IETI SEVS - STUDENT REPORTS'],
-            $rows,
+        ActivityLog::log(
             'Exported Student Reports',
-            "Downloaded the student records report for {$scope} as a CSV file."
+            "Downloaded the student summary report for {$scope} as an Excel file ({$totalStudents} student(s))."
         );
+
+        $filename = 'student_reports_'.$generatedAt->format('Ymd_His').'.xls';
+
+        return response()->streamDownload(function () use ($rows) {
+            $escape = static function (string|int|float|null $value): string {
+                return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
+            };
+
+            echo "\xEF\xBB\xBF"; // UTF-8 BOM for Excel
+            echo '<table border="1"><tbody>';
+
+            foreach ($rows as $row) {
+                if ($row === []) {
+                    echo '<tr><td colspan="3"></td></tr>';
+
+                    continue;
+                }
+
+                // A single-cell row is a section heading in the report.
+                if (count($row) === 1) {
+                    echo '<tr><td colspan="3" style="font-weight:bold;background-color:#e9f5ee;">'
+                        .$escape($row[0]).'</td></tr>';
+
+                    continue;
+                }
+
+                echo '<tr>';
+
+                foreach ($row as $cell) {
+                    echo '<td>'.$escape($cell).'</td>';
+                }
+
+                echo '</tr>';
+            }
+
+            echo '</tbody></table>';
+        }, $filename, ['Content-Type' => 'application/vnd.ms-excel; charset=UTF-8']);
     }
 
     /**
@@ -370,8 +438,14 @@ class RegistrarController extends Controller
             // First Name - Letters only, no numbers or special characters
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
 
+            // Middle Name - Optional, letters only
+            'middle_name' => 'nullable|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+
             // Last Name - Letters only, no numbers or special characters
             'last_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+
+            // Suffix - Optional (Jr., Sr., III, etc.)
+            'suffix' => 'nullable|string|max:20|regex:/^[a-zA-Z0-9.\s-]+$/',
 
             // Course - Only BSIT allowed (pilot program)
             'course' => 'required|in:BSIT',
@@ -379,8 +453,11 @@ class RegistrarController extends Controller
             // Year Level - Only 1, 2, 3, or 4
             'year_level' => 'required|integer|in:1,2,3,4',
 
-            // Section - Must match the selected year level
-            'section' => ['required', 'string', Rule::in($this->sectionsForYear($request->input('year_level')))],
+            // Semester - 1st or 2nd
+            'semester' => ['required', 'string', Rule::in(self::SEMESTERS)],
+
+            // Section - Must match the selected year level and semester
+            'section' => ['required', 'string', Rule::in($this->sectionsForYearSemester($request->input('year_level'), $request->input('semester')))],
 
             // Phone Number - Optional, Philippine mobile number (e.g., 09171234567 or +639171234567)
             'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^(?:\+?63|0)9\d{9}$/'],
@@ -391,10 +468,14 @@ class RegistrarController extends Controller
             'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
             'last_name.regex' => 'Last Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'suffix.regex' => 'Suffix may contain letters, numbers, spaces, dots, and hyphens only.',
             'course.in' => 'Only BSIT course is available for this pilot program.',
             'year_level.in' => 'Year Level must be between 1st and 4th year.',
-            'section.in' => 'Selected section is not valid for the chosen year level.',
+            'semester.required' => 'Semester is required.',
+            'semester.in' => 'Semester must be 1st Semester or 2nd Semester.',
+            'section.in' => 'Selected section is not valid for the chosen year level and semester.',
             'phone_number.regex' => 'Phone Number must be a valid PH mobile number (e.g., 09171234567 or +639171234567).',
             'rfid_tag.unique' => 'This RFID tag is already assigned to another student.',
         ]);
@@ -422,10 +503,13 @@ class RegistrarController extends Controller
         $validated = $request->validate([
             'student_number' => 'required|unique:students,student_number,'.$student->id.'|regex:/^[A-Z]{3}\d{8}$/',
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+            'middle_name' => 'nullable|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'last_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
+            'suffix' => 'nullable|string|max:20|regex:/^[a-zA-Z0-9.\s-]+$/',
             'course' => 'required|in:BSIT',
             'year_level' => 'required|integer|in:1,2,3,4',
-            'section' => ['required', 'string', Rule::in($this->sectionsForYear($request->input('year_level')))],
+            'semester' => ['required', 'string', Rule::in(self::SEMESTERS)],
+            'section' => ['required', 'string', Rule::in($this->sectionsForYearSemester($request->input('year_level'), $request->input('semester')))],
             'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^(?:\+?63|0)9\d{9}$/'],
             'rfid_tag' => 'nullable|string|unique:students,rfid_tag,'.$student->id,
             'status' => 'required|string',
@@ -433,10 +517,14 @@ class RegistrarController extends Controller
             'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
             'last_name.regex' => 'Last Name can only contain letters, spaces, hyphens, and apostrophes.',
+            'suffix.regex' => 'Suffix may contain letters, numbers, spaces, dots, and hyphens only.',
             'course.in' => 'Only BSIT course is available for this pilot program.',
             'year_level.in' => 'Year Level must be between 1st and 4th year.',
-            'section.in' => 'Selected section is not valid for the chosen year level.',
+            'semester.required' => 'Semester is required.',
+            'semester.in' => 'Semester must be 1st Semester or 2nd Semester.',
+            'section.in' => 'Selected section is not valid for the chosen year level and semester.',
             'phone_number.regex' => 'Phone Number must be a valid PH mobile number (e.g., 09171234567 or +639171234567).',
             'rfid_tag.unique' => 'This RFID tag is already assigned to another student.',
         ]);
@@ -530,10 +618,121 @@ class RegistrarController extends Controller
     /**
      * @return array<int, string>
      */
+    private function sectionsForYearSemester(mixed $yearLevel, mixed $semester): array
+    {
+        $year = (int) $yearLevel;
+        $sem = is_string($semester) ? trim($semester) : '';
+        $sections = $this->sectionsByYearSemester();
+
+        return $sections[$year][$sem] ?? [];
+    }
+
+    /**
+     * @return array<int, array<int, string>>
+     */
     private function sectionsForYear(mixed $yearLevel): array
     {
         $year = (int) $yearLevel;
+        $bySemester = $this->sectionsByYearSemester()[$year] ?? [];
 
-        return self::SECTIONS_BY_YEAR[$year] ?? [];
+        return collect($bySemester)->flatten()->unique()->values()->all();
+    }
+
+    /**
+     * @return array<int, array<string, array<int, string>>>
+     */
+    private function sectionsByYearSemester(): array
+    {
+        $stored = Setting::value(self::SECTIONS_SETTING_KEY);
+        $decoded = is_string($stored) && $stored !== '' ? json_decode($stored, true) : null;
+
+        // Migrate legacy year-only structure (year => [sections]) into year+semester structure.
+        if (! is_array($decoded)) {
+            $legacy = Setting::value(self::LEGACY_SECTIONS_SETTING_KEY);
+            $legacyDecoded = is_string($legacy) && $legacy !== '' ? json_decode($legacy, true) : null;
+            if (is_array($legacyDecoded)) {
+                $decoded = [];
+                foreach (self::DEFAULT_SECTIONS_BY_YEAR_SEMESTER as $year => $defaultsBySem) {
+                    $custom = $legacyDecoded[$year] ?? $legacyDecoded[(string) $year] ?? [];
+                    $custom = is_array($custom) ? array_values(array_filter($custom, 'is_string')) : [];
+                    $decoded[$year] = [];
+                    foreach ($defaultsBySem as $sem => $defaults) {
+                        $decoded[$year][$sem] = array_values(array_unique(array_merge($defaults, $custom)));
+                    }
+                }
+            }
+        }
+
+        $sections = self::DEFAULT_SECTIONS_BY_YEAR_SEMESTER;
+
+        if (is_array($decoded)) {
+            foreach (self::DEFAULT_SECTIONS_BY_YEAR_SEMESTER as $year => $defaultsBySem) {
+                $yearData = $decoded[$year] ?? $decoded[(string) $year] ?? null;
+                $sections[$year] = [];
+
+                foreach ($defaultsBySem as $sem => $defaults) {
+                    $custom = [];
+                    if (is_array($yearData)) {
+                        // New shape: year => [semester => [sections]]
+                        $candidate = $yearData[$sem] ?? null;
+                        if (is_array($candidate)) {
+                            $custom = $candidate;
+                        } elseif (array_is_list($yearData)) {
+                            // Unexpected flat list under year; treat as applying to all semesters.
+                            $custom = $yearData;
+                        }
+                    }
+
+                    $custom = array_values(array_filter($custom, 'is_string'));
+                    $merged = array_merge($defaults, $custom);
+                    $merged = array_values(array_unique(array_map(static fn ($value) => strtoupper(trim($value)), $merged)));
+                    $merged = array_values(array_filter($merged, static fn ($value) => $value !== '' && preg_match('/^[A-Z0-9-]+$/', $value)));
+                    $sections[$year][$sem] = $merged;
+                }
+            }
+        }
+
+        return $sections;
+    }
+
+    public function storeSection(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'year_level' => 'required|integer|in:1,2,3,4',
+            'semester' => ['required', 'string', Rule::in(self::SEMESTERS)],
+            'section' => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9-]+$/'],
+        ], [
+            'section.regex' => 'Section may contain letters, numbers, and hyphens only.',
+            'semester.in' => 'Semester must be 1st Semester or 2nd Semester.',
+        ]);
+
+        $year = (int) $validated['year_level'];
+        $semester = $validated['semester'];
+        $section = strtoupper(trim($validated['section']));
+        $sectionsByYearSemester = $this->sectionsByYearSemester();
+
+        if (! isset($sectionsByYearSemester[$year][$semester])) {
+            $sectionsByYearSemester[$year][$semester] = [];
+        }
+
+        if (! in_array($section, $sectionsByYearSemester[$year][$semester], true)) {
+            $sectionsByYearSemester[$year][$semester][] = $section;
+            $sectionsByYearSemester[$year][$semester] = array_values(array_unique($sectionsByYearSemester[$year][$semester]));
+            Setting::put(self::SECTIONS_SETTING_KEY, json_encode($sectionsByYearSemester));
+
+            ActivityLog::log(
+                'Added Section',
+                "Added section {$section} to Year {$year} ({$semester})."
+            );
+        }
+
+        return response()->json([
+            'ok' => true,
+            'year_level' => $year,
+            'semester' => $semester,
+            'section' => $section,
+            'sections' => array_values($sectionsByYearSemester[$year][$semester] ?? []),
+            'sections_by_year_semester' => $sectionsByYearSemester,
+        ]);
     }
 }

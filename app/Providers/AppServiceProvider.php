@@ -93,7 +93,6 @@ class AppServiceProvider extends ServiceProvider
     {
         if (! Schema::hasTable('settings')) {
             View::share('siteName', (string) config('app.name'));
-            View::share('maintenanceMode', false);
 
             return;
         }
@@ -113,6 +112,5 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         View::share('siteName', (string) (($settings['site_name'] ?? null) ?: config('app.name')));
-        View::share('maintenanceMode', filter_var($settings['maintenance_mode'] ?? false, FILTER_VALIDATE_BOOLEAN));
     }
 }

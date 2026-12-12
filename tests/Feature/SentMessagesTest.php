@@ -44,7 +44,7 @@ class SentMessagesTest extends TestCase
             ->assertSee('Sent Messages')
             ->assertSee('id="sent-messages-count"', false)
             ->assertSee('Dear Parent/Guardian, Test Student has entered the school premises.')
-            ->assertSee('+639171234567');
+            ->assertDontSee('+639171234567');
     }
 
     public function test_guard_dashboard_shows_empty_state_when_no_messages_were_sent(): void

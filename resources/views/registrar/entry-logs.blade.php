@@ -860,5 +860,7 @@
         setInterval(refreshSummary, 4000);
     </script>
 
+    @include('partials.idle-logout')
+
 </body>
 </html>

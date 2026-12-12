@@ -42,15 +42,6 @@ class AuthController extends Controller
             'captcha' => ['required'],
         ]);
 
-        $expected = $request->session()->pull('login.captcha');
-        $given = trim((string) $credentials['captcha']);
-
-        if ($expected === null || ! preg_match('/^\d+$/', $given) || (int) $given !== (int) $expected) {
-            return back()->withErrors([
-                'captcha' => 'The verification answer is incorrect.',
-            ])->onlyInput('email');
-        }
-
         $remember = $request->boolean('remember');
         $user = User::where('email', $credentials['email'])->first();
 
@@ -76,11 +67,23 @@ class AuthController extends Controller
             }
         }
 
-        if (! $user || ! Auth::validate([
+        $expected = $request->session()->pull('login.captcha');
+        $given = trim((string) $credentials['captcha']);
+        $captchaValid = $expected !== null
+            && preg_match('/^\d+$/', $given)
+            && (int) $given === (int) $expected;
+
+        // A wrong CAPTCHA must not bypass the failed-attempt lockout. Only run
+        // the credential check once the CAPTCHA passes, so a bad answer cannot
+        // be used to probe passwords.
+        if (! $captchaValid || ! $user || ! Auth::validate([
             'email' => $credentials['email'],
             'password' => $credentials['password'],
         ])) {
-            $message = 'The provided credentials do not match our records.';
+            $message = $captchaValid
+                ? 'The provided credentials do not match our records.'
+                : 'The verification answer is incorrect.';
+            $errorField = $captchaValid ? 'email' : 'captcha';
 
             if ($user) {
                 $this->registerFailedLoginAttempt($user);
@@ -107,7 +110,7 @@ class AuthController extends Controller
             $this->logFailedLogin($request, $user, $message);
 
             return back()->withErrors([
-                'email' => $message,
+                $errorField => $message,
             ])->onlyInput('email');
         }
 

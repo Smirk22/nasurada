@@ -282,5 +282,7 @@
         });
     </script>
 
+    @include('partials.kiosk-idle-guard')
+
 </body>
 </html>

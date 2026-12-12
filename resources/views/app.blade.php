@@ -44,5 +44,9 @@
     </head>
     <body class="font-sans antialiased">
         <x-inertia::app />
+
+        @auth
+            @include('partials.idle-logout')
+        @endauth
     </body>
 </html>

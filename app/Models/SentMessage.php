@@ -10,6 +10,8 @@ class SentMessage extends Model
 {
     use HasFactory;
 
+    protected $table = 'sms_logs';
+
     protected $fillable = [
         'student_id',
         'recipient',
