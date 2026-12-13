@@ -207,12 +207,6 @@
                         <h2 class="h5 fw-bold text-dark mb-3">
                             <i class="bi bi-person-vcard text-success me-2"></i>Student Temporary Pass
                         </h2>
-                        <p class="text-muted small mb-3">
-                            Search the student records, click the registered photo to verify the person, then assign a
-                            spare RFID tag. A student may use a temporary pass for up to
-                            <strong>{{ $maxTapDays }} tap days</strong>, and only
-                            <strong>one registration per day</strong> once they have tapped in and out.
-                        </p>
 
                         <form id="temporaryPassForm" action="{{ route('guard.temporary-pass.store') }}" method="POST" class="row g-3">
                             @csrf
@@ -382,7 +376,6 @@
                                     <th class="ps-4 py-3">Student</th>
                                     <th class="py-3">ID Type</th>
                                     <th class="py-3">ID Number</th>
-                                    <th class="py-3">Visiting</th>
                                     <th class="py-3">Reason</th>
                                     <th class="py-3">RFID Tag</th>
                                     <th class="py-3">Taps / Days</th>
@@ -429,9 +422,6 @@
                                         </td>
                                         <td class="text-muted">{{ $pass->id_number }}</td>
                                         <td class="text-muted">
-                                            {{ ucfirst(str_replace('_', ' ', $pass->visiting_department)) }}
-                                        </td>
-                                        <td class="text-muted">
                                             {{ $pass->reason ? ucfirst(str_replace('_', ' ', $pass->reason)) : '—' }}
                                         </td>
                                         <td>
@@ -473,7 +463,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="10" class="py-5 text-center text-muted">
+                                        <td colspan="9" class="py-5 text-center text-muted">
                                             <i class="bi bi-person-plus fs-3 d-block mb-2"></i>
                                             No student temporary passes yet. Register a student using the form above.
                                         </td>
@@ -483,7 +473,17 @@
                         </table>
                     </div>
 
-                    <div class="d-flex justify-content-center mt-3 px-3 pb-3">
+                    {{-- Pagination footer --}}
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3 border-top bg-white">
+                        <p class="small text-muted mb-0">
+                            @if ($visitors->total() > 0)
+                                Showing <strong>{{ $visitors->firstItem() }}</strong>–<strong>{{ $visitors->lastItem() }}</strong>
+                                of <strong>{{ $visitors->total() }}</strong> temporary pass{{ $visitors->total() === 1 ? '' : 'es' }}
+                            @else
+                                No temporary passes found.
+                            @endif
+                        </p>
+
                         {{ $visitors->onEachSide(1)->links('pagination::bootstrap-5') }}
                     </div>
                 </div>
