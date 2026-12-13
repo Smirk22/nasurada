@@ -420,6 +420,8 @@ class VisitorLifecycleTest extends TestCase
         $this->actingAs($guard)
             ->get('/Security/visitors')
             ->assertOk()
+            ->assertSee('Showing')
+            ->assertSee('temporary pass')
             ->assertSee('page=2')
             ->assertViewHas('visitors', function ($visitors) {
                 return $visitors->count() === 10 && $visitors->total() === 12;

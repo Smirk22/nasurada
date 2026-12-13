@@ -452,7 +452,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="10" class="py-5 text-center text-muted">
+                                        <td colspan="9" class="py-5 text-center text-muted">
                                             <i class="bi bi-person-plus fs-3 d-block mb-2"></i>
                                             No student temporary passes yet. Register a student using the form above.
                                         </td>
@@ -462,7 +462,17 @@
                         </table>
                     </div>
 
-                    <div class="d-flex justify-content-center mt-3 px-3 pb-3">
+                    {{-- Pagination footer --}}
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3 border-top bg-white">
+                        <p class="small text-muted mb-0">
+                            @if ($visitors->total() > 0)
+                                Showing <strong>{{ $visitors->firstItem() }}</strong>–<strong>{{ $visitors->lastItem() }}</strong>
+                                of <strong>{{ $visitors->total() }}</strong> temporary pass{{ $visitors->total() === 1 ? '' : 'es' }}
+                            @else
+                                No temporary passes found.
+                            @endif
+                        </p>
+
                         {{ $visitors->onEachSide(1)->links('pagination::bootstrap-5') }}
                     </div>
                 </div>
