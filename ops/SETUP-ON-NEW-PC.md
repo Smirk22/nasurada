@@ -57,7 +57,7 @@ php artisan storage:link
 ```
 
 - The first two commands can take a few minutes.
-- The database is just one file: `database\database.sqlite`. If you copied it, there is nothing to create. If you did not copy it, create an empty file first: `type nul > database\database.sqlite` (in Command Prompt). You do **not** need to install MySQL.
+- The database is just one file: `database\database.sqlite`. If you copied it, there is nothing to create. If you did not copy it, create an empty file first: `type nul > database\database.sqlite` (in Command Prompt). You do **not** need to install MySQL. Stop SEVS before copying it; if a `database.sqlite-wal` file exists next to it, copy that too (or copy the latest ZIP from `storage\app\backups` instead), otherwise the newest taps may be missing.
 - `migrate` only applies missing changes; it does **not** erase your copied data. It creates the tables inside that file if it is empty.
 - **Do not run `php artisan db:seed`** when using the copied database. The seeders reset the demo account passwords and add sample students/entry logs.
 - Only run `php artisan db:seed` if you want a brand-new empty system with demo data (after creating the empty file above). Change the seeded passwords after logging in.
@@ -86,6 +86,14 @@ A small popup also shows a LAN address (like `http://192.168.x.x:8000/login`). U
 > **Two PCs must share one database.** Do not run the same shortcut on both devices and expect them to sync — each copy starts its own local server with its own `database.sqlite`. Run the app on **one host** and open that host's LAN address from the other device. See `ops\SHARE-DATABASE.md` for the setup, and use `ops\connect-to-server.bat` or the **IETI SEVS (Connect to Host)** shortcut on the client device.
 
 Log in with one of the accounts from the copied database. After moving, it is a good idea to create a fresh backup (Admin Dashboard → Database Backups → Backup Now).
+
+### RFID gate controller (optional)
+
+If the Arduino gate controller is connected to this PC by USB, start the system
+with `ops\start-gate.bat` instead of the normal shortcut. It starts the same
+server and also runs the USB Serial bridge that receives card taps. The bridge
+auto-detects the Arduino COM port and logs to `storage\logs\serial-bridge.log`.
+See `ops\SERIAL-BRIDGE.md` for options and troubleshooting.
 
 ## 5. If something goes wrong
 

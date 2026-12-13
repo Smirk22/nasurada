@@ -348,8 +348,10 @@
                                                 Temporary Pass ID: {{ $studentPass->id_number }}
                                             @elseif($isVisitor)
                                                 Visitor ID: {{ $visitor->id_number }}
-                                            @else
+                                            @elseif($log->student)
                                                 {{ $log->student->student_number }}
+                                            @else
+                                                N/A
                                             @endif
                                         </td>
 
@@ -386,12 +388,18 @@
                                                 <span class="badge {{ $isExpired ? 'text-bg-warning text-dark' : 'text-bg-info' }}">
                                                     {{ $isExpired ? 'Visitor Expired' : 'Visitor' }}
                                                 </span>
+                                            @elseif($isStudentPass)
+                                                <span class="badge {{ $isExpired ? 'text-bg-warning text-dark' : 'text-bg-info' }}">
+                                                    {{ $isExpired ? 'Temporary Pass Expired' : 'Student Temporary Pass' }}
+                                                </span>
                                             @elseif($isExpired)
-                                                <span class="badge text-bg-warning text-dark">{{ ucfirst($log->student->card_type) }} Expired</span>
-                                            @else
+                                                <span class="badge text-bg-warning text-dark">{{ $log->student ? ucfirst($log->student->card_type) : 'Card' }} Expired</span>
+                                            @elseif($log->student)
                                                 <span class="badge {{ $log->student->status === 'Enrolled' ? 'text-bg-primary' : 'text-bg-secondary' }}">
                                                     {{ $log->student->status }}
                                                 </span>
+                                            @else
+                                                <span class="badge text-bg-secondary">N/A</span>
                                             @endif
                                         </td>
                                         <td class="pe-4">
