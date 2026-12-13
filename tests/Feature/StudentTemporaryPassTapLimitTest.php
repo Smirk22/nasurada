@@ -111,16 +111,65 @@ class StudentTemporaryPassTapLimitTest extends TestCase
             $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertOk();
             $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertOk();
 
+            // The student already completed a time in and time out today, so
+            // another registration the same day is refused.
             Carbon::setTestNow('2026-06-05 13:00:00');
 
-            $this->registerPass($guard, $student)->assertSessionHasNoErrors();
-            $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertOk();
-            $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertOk();
+            $this->registerPass($guard, $student)
+                ->assertRedirect()
+                ->assertSessionHasErrors('student_id');
 
             $this->assertSame(1, StudentTemporaryPass::tapDayCountForStudent($student->id, ['Student Limit']));
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_registration_is_allowed_again_the_next_day(): void
+    {
+        $guard = $this->guard();
+        $student = $this->student();
+
+        try {
+            Carbon::setTestNow('2026-06-15 08:00:00');
+
+            $this->registerPass($guard, $student)->assertSessionHasNoErrors();
+            $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertJsonPath('action', 'time_in');
+            $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertJsonPath('action', 'time_out');
+
+            $this->registerPass($guard, $student)->assertSessionHasErrors('student_id');
+
+            Carbon::setTestNow('2026-06-16 08:00:00');
+
+            $this->registerPass($guard, $student, ['rfid_tag' => 'NEXT-DAY-TAG'])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_manual_removal_without_any_tap_allows_reregistration_the_same_day(): void
+    {
+        $guard = $this->guard();
+        $student = $this->student();
+
+        $this->registerPass($guard, $student)->assertSessionHasNoErrors();
+
+        $pass = StudentTemporaryPass::sole();
+
+        $this->actingAs($guard)
+            ->delete("/Security/student-temporary-passes/{$pass->id}")
+            ->assertRedirect();
+
+        // No time in / time out was recorded, so the student may be
+        // registered again today with a different tag.
+        $this->registerPass($guard, $student, ['rfid_tag' => 'REISSUED-TAG'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(1, StudentTemporaryPass::count());
+        $this->assertNull($pass->fresh()->removed_at);
     }
 
     public function test_a_different_student_is_not_affected_by_another_students_tap_limit(): void

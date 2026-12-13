@@ -27,6 +27,7 @@ class StudentTemporaryPass extends Model
         'id_number',
         'visiting_department',
         'reason',
+        'registered_at',
         'rfid_tag',
         'removed_at',
         'photo_verified_at',
@@ -36,6 +37,7 @@ class StudentTemporaryPass extends Model
     protected function casts(): array
     {
         return [
+            'registered_at' => 'datetime',
             'removed_at' => 'datetime',
             'photo_verified_at' => 'datetime',
         ];
@@ -120,6 +122,36 @@ class StudentTemporaryPass extends Model
             ->whereIn('pass_holder_key', $keys)
             ->distinct()
             ->count('date');
+    }
+
+    /**
+     * True when this student already completed a temporary pass today:
+     * a granted scan with both a time in and a time out on today's date.
+     * Such a student must not be registered again until the next day.
+     *
+     * @param  iterable<int, string|null>  $names
+     */
+    public static function completedPassToday(?int $studentId, iterable $names = []): bool
+    {
+        $keys = collect($names)
+            ->map(fn ($name) => self::normalizeName($name))
+            ->filter()
+            ->when($studentId, fn ($keys) => $keys->push('student:'.$studentId))
+            ->unique()
+            ->values();
+
+        if ($keys->isEmpty()) {
+            return false;
+        }
+
+        return EntryLog::query()
+            ->where('pass_type', EntryLog::PASS_STUDENT_TEMPORARY)
+            ->where('status', 'granted')
+            ->whereIn('pass_holder_key', $keys)
+            ->whereDate('date', today())
+            ->whereNotNull('time_in')
+            ->whereNotNull('time_out')
+            ->exists();
     }
 
     /**

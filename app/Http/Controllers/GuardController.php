@@ -110,7 +110,7 @@ class GuardController extends Controller
             ->get()
             ->map(function ($log) {
                 $temporaryName = match ($log->pass_type) {
-                    EntryLog::PASS_STUDENT_TEMPORARY => $log->studentTemporaryPass?->student_name,
+                    EntryLog::PASS_STUDENT_TEMPORARY => $log->pass_holder_name ?? $log->studentTemporaryPass?->student_name,
                     EntryLog::PASS_VISITOR => $log->visitor?->visitor_name,
                     default => null,
                 };
@@ -359,12 +359,11 @@ class GuardController extends Controller
             ]);
         }
 
-        $pass = StudentTemporaryPass::whereRaw(
-            "UPPER(REPLACE(rfid_tag, ' ', '')) = ?",
-            [$uid]
-        )->first();
+        $tagInUse = StudentTemporaryPass::active()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->exists();
 
-        if ($pass && $pass->isActive()) {
+        if ($tagInUse) {
             return redirect()->back()->withInput()->withErrors([
                 'rfid_tag' => 'This RFID tag is already assigned to an active temporary pass.',
             ]);
@@ -394,15 +393,28 @@ class GuardController extends Controller
                 return $sameNumber || $sameLegacyName;
             });
 
-        if ($identityPass?->isActive() && (! $pass || $identityPass->id !== $pass->id)) {
+        if ($identityPass?->isActive()) {
             return redirect()->back()->withInput()->withErrors([
                 'student_id' => 'This student already has an active temporary pass.',
             ]);
         }
 
-        // A removed pass keeps its history, so reactivate that same row rather
-        // than adding another record for the same student.
-        $pass = $pass ?? $identityPass;
+        // One temporary pass per student per day. Once the student has
+        // tapped in and out today, a second registration is refused until
+        // the next day.
+        if (StudentTemporaryPass::completedPassToday($student->id, [
+            $studentName,
+            $identityPass?->student_name,
+        ])) {
+            return redirect()->back()->withInput()->withErrors([
+                'student_id' => 'This student already completed a temporary pass (time in and time out) today. A student is only allowed one temporary pass registration per day.',
+            ]);
+        }
+
+        // A removed pass keeps its history, so reactivate this student's own
+        // row. A tag previously used by a different student is never renamed:
+        // each student keeps their own pass row.
+        $pass = $identityPass;
 
         $tapDays = StudentTemporaryPass::tapDayCountForStudent($student->id, [
             $studentName,
@@ -423,6 +435,7 @@ class GuardController extends Controller
             'id_number' => $student->student_number,
             'visiting_department' => $validated['visiting_department'],
             'reason' => $validated['reason'],
+            'registered_at' => now(),
             'rfid_tag' => $uid,
             'removed_at' => null,
             'photo_verified_at' => now(),
@@ -557,7 +570,8 @@ class GuardController extends Controller
 
         $visitors = StudentTemporaryPass::query()
             ->with('student')
-            ->latest()
+            ->orderByDesc('registered_at')
+            ->orderByDesc('id')
             ->paginate(self::VISITORS_PER_PAGE)
             ->withQueryString();
 

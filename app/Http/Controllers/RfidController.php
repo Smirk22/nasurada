@@ -254,12 +254,19 @@ class RfidController extends Controller
         $holderName = $isVisitor ? null : $temporaryPass->student_name;
         $holderKey = $isVisitor ? null : $temporaryPass->holderKey();
 
-        $todayLog = EntryLog::whereRaw("UPPER(REPLACE(card_uid, ' ', '')) = ?", [$uid])
+        $todayLogQuery = EntryLog::whereRaw("UPPER(REPLACE(card_uid, ' ', '')) = ?", [$uid])
             ->where('pass_type', $passType)
             ->where('date', $today)
-            ->where('status', 'granted')
-            ->latest('id')
-            ->first();
+            ->where('status', 'granted');
+
+        // A recycled tag can have logs from a previous holder on the same
+        // day. Match the pass holder so the new holder starts their own log
+        // instead of reopening the previous student's entry.
+        if (! $isVisitor && $holderKey) {
+            $todayLogQuery->where('pass_holder_key', $holderKey);
+        }
+
+        $todayLog = $todayLogQuery->latest('id')->first();
 
         if ($todayLog) {
             if (is_null($todayLog->time_out)) {
@@ -324,8 +331,12 @@ class RfidController extends Controller
 
     private function temporaryPassOwnerName(string $uid): ?string
     {
+        // Prefer the active pass; otherwise show the most recent holder of
+        // this recycled tag.
         $studentPass = StudentTemporaryPass::query()
             ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->orderByRaw('case when removed_at is null then 0 else 1 end')
+            ->orderByDesc('id')
             ->first();
 
         if ($studentPass) {

@@ -46,21 +46,23 @@ normally the host.
 ### On the host (e.g. laptop)
 
 1. Keep using the normal **IETI SEVS** shortcut. It starts the server.
+   The launcher now detects a server that is bound to `127.0.0.1` only and
+   restarts it on `0.0.0.0`, so the PC can reach it.
 2. Allow other devices to connect. Run `ops\allow-lan-access.bat` **as
    Administrator** once. This opens TCP port 8000 for devices on the same
    network.
-3. Confirm the host's LAN IP. Open Command Prompt and run:
-   ```bat
-   ipconfig
-   ```
-   Use the IPv4 address on the same network as the other device
-   (for example `192.168.100.2`).
-4. Keep the host turned on and the IETI SEVS server running while the client is
-   in use.
+3. Confirm the host is ready with **`ops\host-status.bat`**. It shows the
+   host's IPv4 address, whether the server listens on `0.0.0.0:8000`, whether
+   the firewall rule exists, and whether the host can reach its own server
+   over the LAN address.
+4. Keep the host turned on and awake (not asleep) while the client is in use.
 5. After updating the code, apply database changes on the host:
    ```bat
    php artisan migrate --force
    ```
+   The **IETI SEVS** launcher also runs this automatically each time it
+   starts, so this is mainly needed right after copying new code while the
+   server is already running.
 
 > Tip: give the host a fixed IP (static IP or a DHCP reservation in the router).
 > If the host's IP changes, update `ops\server-url.txt` on the client.
@@ -109,10 +111,12 @@ The number must increase. Then open the host address on the client and confirm
 the same tap appears in the Live Entry Feed.
 
 If the client cannot connect, run **`ops\check-server.bat`** on the client. It
-says exactly which part failed (host off, port blocked, or server not running).
+tests the configured address, and if that fails it scans the network for a
+device with port 8000 open and updates `ops\server-url.txt` automatically.
 To diagnose from the host side, run **`ops\host-status.bat`** on the host - it
-shows the host's IP, whether the server is listening on `0.0.0.0:8000`, and
-whether the firewall rule exists.
+shows the host's IP, whether the server is listening on `0.0.0.0:8000`, whether
+the firewall rule exists, and whether the host can reach its own server over
+the LAN address.
 
 Manual checks, in this order:
 
@@ -128,3 +132,26 @@ Manual checks, in this order:
    `192.168.100.x`) and the same Default Gateway.
 6. If the host's IP changed, update `ops\server-url.txt` on the client and run
    `ops\check-server.bat` again.
+
+### "no such column" errors
+
+If a page shows an error like `no such column: student_id`, the device is
+running new code against an old database. On **that device**, double-click
+**`ops\migrate-database.bat`**. It applies the database changes and then prints
+`OK` or `MISSING` for every column the newest code needs.
+
+You can also run the same steps by hand:
+
+```bat
+php artisan migrate --force
+php ops\check-schema.php
+```
+
+Then refresh the page. Each device has its own SQLite file, so the host and the
+client both need the migration after a code update. With the shared setup only
+the host matters - the client always uses the host's database.
+
+If `check-schema.php` still says `MISSING` after `migrate` says
+"Nothing to migrate", the command was run in a different copy of the project
+than the one the browser is using. Compare the **Project folder** line printed
+by `migrate-database.bat` with the folder in the error message.

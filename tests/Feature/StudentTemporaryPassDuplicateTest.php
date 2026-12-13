@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\EntryLog;
 use App\Models\Student;
 use App\Models\StudentTemporaryPass;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -172,5 +174,120 @@ class StudentTemporaryPassDuplicateTest extends TestCase
         ])->assertSessionHasErrors('photo_verified');
 
         $this->assertSame(0, StudentTemporaryPass::count());
+    }
+
+    public function test_recycling_an_rfid_tag_keeps_the_previous_students_pass(): void
+    {
+        $guard = $this->guard();
+        $carlos = $this->student([
+            'student_number' => 'CAR90000001',
+            'first_name' => 'Carlos Andrei',
+            'last_name' => 'Reyes',
+        ]);
+        $jam = $this->student([
+            'student_number' => 'JAM90000001',
+            'first_name' => 'Jam',
+            'last_name' => 'Cruz',
+        ]);
+
+        $this->registerPass($guard, $carlos, ['rfid_tag' => 'SHARED-TAG'])
+            ->assertSessionHasNoErrors();
+
+        // Carlos taps in and then out, which ends his pass.
+        $this->postJson('/api/rfid-scan', ['uid' => 'SHARED-TAG'])
+            ->assertOk()
+            ->assertJsonPath('action', 'time_in');
+        $this->postJson('/api/rfid-scan', ['uid' => 'SHARED-TAG'])
+            ->assertOk()
+            ->assertJsonPath('action', 'time_out');
+
+        // The spare tag is given to a different student.
+        $this->registerPass($guard, $jam, ['rfid_tag' => 'SHARED-TAG'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(2, StudentTemporaryPass::count());
+
+        $carlosPass = StudentTemporaryPass::where('student_id', $carlos->id)->sole();
+        $this->assertSame('Carlos Andrei Reyes', $carlosPass->student_name);
+        $this->assertNotNull($carlosPass->removed_at);
+
+        $jamPass = StudentTemporaryPass::where('student_id', $jam->id)->sole();
+        $this->assertNull($jamPass->removed_at);
+        $this->assertSame('SHARED-TAG', $jamPass->rfid_tag);
+    }
+
+    public function test_reregistering_the_same_student_updates_registered_at(): void
+    {
+        $guard = $this->guard();
+        $student = $this->student();
+
+        try {
+            Carbon::setTestNow('2026-12-13 19:06:00');
+
+            $this->registerPass($guard, $student)->assertSessionHasNoErrors();
+
+            $pass = StudentTemporaryPass::sole();
+            $createdAt = $pass->created_at->toDateTimeString();
+
+            $this->actingAs($guard)
+                ->delete("/Security/student-temporary-passes/{$pass->id}")
+                ->assertRedirect();
+
+            Carbon::setTestNow('2026-12-13 19:43:00');
+
+            $this->registerPass($guard, $student, ['rfid_tag' => 'REISSUED-TAG'])
+                ->assertSessionHasNoErrors();
+
+            $pass->refresh();
+
+            $this->assertSame('2026-12-13 19:43:00', $pass->registered_at->toDateTimeString());
+            $this->assertSame($createdAt, $pass->created_at->toDateTimeString());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_recycled_tag_starts_a_new_tap_log_for_the_new_holder(): void
+    {
+        $guard = $this->guard();
+        $carlos = $this->student([
+            'student_number' => 'CAR90000002',
+            'first_name' => 'Carlos Andrei',
+            'last_name' => 'Reyes',
+        ]);
+        $jam = $this->student([
+            'student_number' => 'JAM90000002',
+            'first_name' => 'Jam',
+            'last_name' => 'Cruz',
+        ]);
+
+        $this->registerPass($guard, $carlos, ['rfid_tag' => 'SAME-DAY-TAG'])->assertSessionHasNoErrors();
+        $this->postJson('/api/rfid-scan', ['uid' => 'SAME-DAY-TAG'])->assertJsonPath('action', 'time_in');
+        $this->postJson('/api/rfid-scan', ['uid' => 'SAME-DAY-TAG'])->assertJsonPath('action', 'time_out');
+
+        $this->registerPass($guard, $jam, ['rfid_tag' => 'SAME-DAY-TAG'])->assertSessionHasNoErrors();
+
+        // Jam's first tap must open a new log instead of reopening Carlos's.
+        $this->postJson('/api/rfid-scan', ['uid' => 'SAME-DAY-TAG'])
+            ->assertOk()
+            ->assertJsonPath('action', 'time_in');
+
+        $carlosKey = 'student:'.$carlos->id;
+        $jamKey = 'student:'.$jam->id;
+
+        $carlosLog = EntryLog::where('pass_holder_key', $carlosKey)->sole();
+        $this->assertNotNull($carlosLog->time_out);
+        $this->assertSame('Carlos Andrei Reyes', $carlosLog->pass_holder_name);
+
+        $jamLog = EntryLog::where('pass_holder_key', $jamKey)->sole();
+        $this->assertNull($jamLog->time_out);
+
+        // Jam's second tap ends his pass without touching Carlos's row.
+        $this->postJson('/api/rfid-scan', ['uid' => 'SAME-DAY-TAG'])
+            ->assertOk()
+            ->assertJsonPath('action', 'time_out');
+
+        $this->assertNotNull(StudentTemporaryPass::where('student_id', $jam->id)->sole()->removed_at);
+        $this->assertNotNull(StudentTemporaryPass::where('student_id', $carlos->id)->sole()->removed_at);
     }
 }

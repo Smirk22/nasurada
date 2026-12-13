@@ -210,7 +210,8 @@
                         <p class="text-muted small mb-3">
                             Search the student records, click the registered photo to verify the person, then assign a
                             spare RFID tag. A student may use a temporary pass for up to
-                            <strong>{{ $maxTapDays }} tap days</strong>.
+                            <strong>{{ $maxTapDays }} tap days</strong>, and only
+                            <strong>one registration per day</strong> once they have tapped in and out.
                         </p>
 
                         <form id="temporaryPassForm" action="{{ route('guard.temporary-pass.store') }}" method="POST" class="row g-3">
@@ -452,7 +453,7 @@
                                             @endif
                                         </td>
                                         <td class="text-muted small">
-                                            {{ $pass->created_at?->timezone(config('app.timezone'))->format('M j, Y g:i A') }}
+                                            {{ ($pass->registered_at ?? $pass->created_at)?->timezone(config('app.timezone'))->format('M j, Y g:i A') }}
                                         </td>
                                         <td class="pe-4 text-end">
                                             @if($pass->isActive())

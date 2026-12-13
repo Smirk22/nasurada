@@ -25,10 +25,20 @@ loginUrl = serverUrl & "/login"
 healthUrl = serverUrl & "/up"
 
 If Not IsUrlUp(healthUrl) Then
+    ' Try to find the host automatically (it may have a new IP address).
+    ' check-server.ps1 scans the network and updates ops\server-url.txt.
+    shell.Run "powershell -NoProfile -ExecutionPolicy Bypass -File """ & baseDir & "\ops\check-server.ps1""", 1, True
+
+    serverUrl = NormalizeBaseUrl(ReadServerUrl())
+    loginUrl = serverUrl & "/login"
+    healthUrl = serverUrl & "/up"
+End If
+
+If Not IsUrlUp(healthUrl) Then
     MsgBox "The shared IETI SEVS server is not reachable at:" & vbCrLf & vbCrLf & _
         serverUrl & vbCrLf & vbCrLf & _
         "Please check:" & vbCrLf & _
-        "  1. The host device (laptop/PC) is turned on." & vbCrLf & _
+        "  1. The host device (laptop/PC) is turned on and awake." & vbCrLf & _
         "  2. IETI SEVS is running on that host (double-click its IETI SEVS shortcut)." & vbCrLf & _
         "  3. Both devices are connected to the same network." & vbCrLf & _
         "  4. ops\allow-lan-access.bat was run as Administrator on the host." & vbCrLf & _

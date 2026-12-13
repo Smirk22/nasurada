@@ -24,8 +24,13 @@ localUrl = "http://localhost:" & PORT & LOGIN_PATH
 healthUrl = "http://127.0.0.1:" & PORT & "/up"
 
 EnsureAssets
+ApplyMigrations
 
 startedServer = False
+
+' If an older server is bound to 127.0.0.1 only, other devices cannot reach
+' it. Restart it so it listens on all interfaces (0.0.0.0).
+EnsureLanBinding
 
 If IsPortListening() Then
     ' A server is already running or still booting. Wait for it to answer
@@ -61,6 +66,15 @@ Sub EnsureAssets()
     If Not fso.FileExists(baseDir & "\public\build\manifest.json") Then
         shell.Run "cmd /c cd /d """ & baseDir & """ && npm run build", 0, True
     End If
+End Sub
+
+' Keeps the local SQLite schema in step with the code. Without this, a device
+' that received new code but did not migrate shows "no such column" errors.
+Sub ApplyMigrations()
+    On Error Resume Next
+    shell.Run "cmd /c cd /d """ & baseDir & """ && php artisan migrate --force", 0, True
+    Err.Clear
+    On Error GoTo 0
 End Sub
 
 Sub StartServer()
@@ -126,6 +140,115 @@ Function IsPortListening()
     Err.Clear
     On Error GoTo 0
 End Function
+
+' Returns "lan", "loopback" or "" (nothing listening).
+' "lan" means at least one listener is on 0.0.0.0 / [::], so other devices
+' can connect. "loopback" means it only listens on 127.0.0.1 / [::1].
+Function GetPortBinding()
+    Dim exec, output, lines, line, tokens, local
+
+    GetPortBinding = ""
+    On Error Resume Next
+
+    Set exec = shell.Exec("cmd /c netstat -ano -p tcp | findstr LISTENING")
+    Do While exec.Status = 0
+        WScript.Sleep 50
+    Loop
+    output = exec.StdOut.ReadAll
+
+    lines = Split(output, vbCrLf)
+
+    For Each line In lines
+        tokens = SplitWords(line)
+
+        If UBound(tokens) >= 1 Then
+            local = tokens(1)
+
+            If Right(local, Len(":" & PORT)) = ":" & PORT Then
+                If Left(local, 8) = "0.0.0.0:" Or Left(local, 5) = "[::]:" Then
+                    GetPortBinding = "lan"
+                    Exit Function
+                End If
+
+                If Left(local, 10) = "127.0.0.1:" Or Left(local, 6) = "[::1]:" Then
+                    If GetPortBinding = "" Then GetPortBinding = "loopback"
+                End If
+            End If
+        End If
+    Next
+
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+' Splits a line on whitespace, skipping empty pieces.
+Function SplitWords(text)
+    Dim piece, buffer
+
+    buffer = ""
+
+    For Each piece In Split(Trim(text), " ")
+        piece = Trim(piece)
+        If Len(piece) > 0 Then
+            If buffer = "" Then
+                buffer = piece
+            Else
+                buffer = buffer & vbTab & piece
+            End If
+        End If
+    Next
+
+    SplitWords = Split(buffer, vbTab)
+End Function
+
+' Stops any server that only listens on localhost, so a fresh one can bind
+' to 0.0.0.0 and be reachable from the PC.
+Sub EnsureLanBinding()
+    Dim exec, output, lines, line, tokens, local, pid, pids, seen
+
+    If GetPortBinding() <> "loopback" Then Exit Sub
+
+    On Error Resume Next
+
+    Set exec = shell.Exec("cmd /c netstat -ano -p tcp | findstr LISTENING")
+    Do While exec.Status = 0
+        WScript.Sleep 50
+    Loop
+    output = exec.StdOut.ReadAll
+
+    lines = Split(output, vbCrLf)
+    pids = ""
+    seen = ""
+
+    For Each line In lines
+        tokens = SplitWords(line)
+
+        If UBound(tokens) >= 4 Then
+            local = tokens(1)
+
+            If Right(local, Len(":" & PORT)) = ":" & PORT Then
+                If Left(local, 10) = "127.0.0.1:" Or Left(local, 6) = "[::1]:" Then
+                    pid = tokens(4)
+
+                    If InStr(seen, "|" & pid & "|") = 0 Then
+                        seen = seen & "|" & pid & "|"
+                        shell.Run "cmd /c taskkill /PID " & pid & " /F", 0, True
+                    End If
+                End If
+            End If
+        End If
+    Next
+
+    ' Wait for the port to be released before starting a new server.
+    Dim i
+    For i = 1 To 40
+        If Not IsPortListening() Then Exit Sub
+        WScript.Sleep 250
+    Next
+
+    Err.Clear
+    On Error GoTo 0
+End Sub
 
 Sub WaitForServer(seconds)
     Dim i

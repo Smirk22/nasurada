@@ -56,12 +56,16 @@ class EntryLog extends Model
     /**
      * Temporary pass scans are linked by the scanned tag instead of a
      * visitor_id foreign key. The card_uid is normalized by the scan endpoint.
+     * A tag can be recycled, so prefer the active pass and then the newest
+     * one when this is only a display fallback.
      *
      * @return HasOne<StudentTemporaryPass, $this>
      */
     public function studentTemporaryPass(): HasOne
     {
-        return $this->hasOne(StudentTemporaryPass::class, 'rfid_tag', 'card_uid');
+        return $this->hasOne(StudentTemporaryPass::class, 'rfid_tag', 'card_uid')
+            ->orderByRaw('case when removed_at is null then 0 else 1 end')
+            ->orderByDesc('id');
     }
 
     /** @return HasOne<Visitor, $this> */
