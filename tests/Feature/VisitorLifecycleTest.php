@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\EntryLog;
+use App\Models\Student;
 use App\Models\StudentTemporaryPass;
 use App\Models\User;
 use App\Models\Visitor;
@@ -214,28 +215,39 @@ class VisitorLifecycleTest extends TestCase
             'role' => 'Security',
         ]);
 
+        $student = Student::create([
+            'student_number' => 'ANA90000001',
+            'first_name' => 'Ana',
+            'last_name' => 'Reyes',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'section' => 'S1A1',
+            'photo' => 'student-photos/ana-reyes.jpg',
+            'status' => 'Enrolled',
+            'enrollment_confirmed' => true,
+            'card_type' => 'student',
+        ]);
+
         $this->actingAs($guard)
             ->post('/Security/student-temporary-pass', [
-                'student_name' => 'Ana Reyes',
-                'id_type' => 'registration_card',
-                'id_number' => '2026-00124',
+                'student_id' => $student->id,
                 'visiting_department' => 'registrar',
                 'reason' => 'loss_of_rfid',
                 'rfid_tag' => 'STUDENT-PASS-ONE',
+                'photo_verified' => '1',
             ])
             ->assertRedirect();
 
         $this->actingAs($guard)
             ->post('/Security/student-temporary-pass', [
-                'student_name' => 'Ana Reyes',
-                'id_type' => 'registration_card',
-                'id_number' => '2026-00124',
+                'student_id' => $student->id,
                 'visiting_department' => 'registrar',
                 'reason' => 'loss_of_rfid',
                 'rfid_tag' => 'STUDENT-PASS-TWO',
+                'photo_verified' => '1',
             ])
             ->assertRedirect()
-            ->assertSessionHasErrors('student_name');
+            ->assertSessionHasErrors('student_id');
 
         $this->assertSame(1, StudentTemporaryPass::count());
         $this->assertSame(0, Visitor::count());
@@ -295,14 +307,26 @@ class VisitorLifecycleTest extends TestCase
             'role' => 'Security',
         ]);
 
+        $student = Student::create([
+            'student_number' => 'TAP90000001',
+            'first_name' => 'Student',
+            'last_name' => 'Tapout',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'section' => 'S1A1',
+            'photo' => 'student-photos/student-tapout.jpg',
+            'status' => 'Enrolled',
+            'enrollment_confirmed' => true,
+            'card_type' => 'student',
+        ]);
+
         $this->actingAs($guard)
             ->post('/Security/student-temporary-pass', [
-                'student_name' => 'Student Tapout',
-                'id_type' => 'registration_card',
-                'id_number' => '2026-00456',
+                'student_id' => $student->id,
                 'visiting_department' => 'registrar',
                 'reason' => 'loss_of_rfid',
                 'rfid_tag' => 'TAPOUT-TAG',
+                'photo_verified' => '1',
             ])
             ->assertRedirect()
             ->assertSessionHasNoErrors();
@@ -333,14 +357,26 @@ class VisitorLifecycleTest extends TestCase
             ->assertJson(['reason' => 'unknown_card']);
 
         // Another student can now reuse the same RFID tag.
+        $nextStudent = Student::create([
+            'student_number' => 'NXT90000001',
+            'first_name' => 'Next',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'section' => 'S1A1',
+            'photo' => 'student-photos/next-student.jpg',
+            'status' => 'Enrolled',
+            'enrollment_confirmed' => true,
+            'card_type' => 'student',
+        ]);
+
         $this->actingAs($guard)
             ->post('/Security/student-temporary-pass', [
-                'student_name' => 'Next Student',
-                'id_type' => 'registration_card',
-                'id_number' => '2026-00789',
+                'student_id' => $nextStudent->id,
                 'visiting_department' => 'registrar',
                 'reason' => 'enrolling',
                 'rfid_tag' => 'TAPOUT-TAG',
+                'photo_verified' => '1',
             ])
             ->assertRedirect()
             ->assertSessionHasNoErrors();

@@ -252,7 +252,7 @@ class RfidController extends Controller
 
         $isVisitor = $temporaryPass instanceof Visitor;
         $holderName = $isVisitor ? null : $temporaryPass->student_name;
-        $holderKey = $isVisitor ? null : StudentTemporaryPass::normalizeName($holderName);
+        $holderKey = $isVisitor ? null : $temporaryPass->holderKey();
 
         $todayLog = EntryLog::whereRaw("UPPER(REPLACE(card_uid, ' ', '')) = ?", [$uid])
             ->where('pass_type', $passType)

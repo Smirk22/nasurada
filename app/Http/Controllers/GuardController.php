@@ -319,14 +319,23 @@ class GuardController extends Controller
     public function studentTemporaryPassStore(Request $request)
     {
         $validated = $request->validate([
-            'student_name' => 'required|string|max:255',
-            'id_type' => 'required|in:school_id,student_id,drivers_license,passport,national_id,registration_card',
-            'id_number' => 'required|string|max:50',
+            'student_id' => 'required|integer|exists:students,id',
             'visiting_department' => 'required|string|max:255',
             'reason' => 'required|in:loss_rfid,loss_of_rfid,loss_id,loss_of_id,forgot_id,forgot_rfid,enrolling',
             'rfid_tag' => 'required|string|max:32',
+            'photo_verified' => 'required|accepted',
         ]);
 
+        $student = Student::findOrFail($validated['student_id']);
+        $missing = $this->missingStudentPassFields($student);
+
+        if (! empty($missing)) {
+            return redirect()->back()->withInput()->withErrors([
+                'student_id' => 'This student cannot be issued a temporary pass because the record is missing: '.implode(', ', $missing).'. Please refer the student to the registrar.',
+            ]);
+        }
+
+        $studentName = trim((string) $student->full_name);
         $uid = strtoupper(preg_replace('/\s+/', '', $validated['rfid_tag']));
 
         $tagAlreadyUsedByStudent = Student::whereRaw(
@@ -361,42 +370,63 @@ class GuardController extends Controller
             ]);
         }
 
-        $nameKey = StudentTemporaryPass::normalizeName($validated['student_name']);
-        $idKey = StudentTemporaryPass::normalizeIdNumber($validated['id_number']);
+        $nameKey = StudentTemporaryPass::normalizeName($studentName);
+        $numberKey = StudentTemporaryPass::normalizeIdNumber($student->student_number);
 
-        $duplicate = StudentTemporaryPass::active()
-            ->when($pass, fn ($query) => $query->whereKeyNot($pass->id))
-            ->get(['id', 'student_name', 'id_type', 'id_number'])
-            ->first(function (StudentTemporaryPass $existing) use ($nameKey, $idKey, $validated): bool {
-                $sameName = StudentTemporaryPass::normalizeName($existing->student_name) === $nameKey;
-                $sameId = $existing->id_type === $validated['id_type']
-                    && StudentTemporaryPass::normalizeIdNumber($existing->id_number) === $idKey;
+        // Match the student against every pass, including removed ones, so a
+        // previous pass is reused instead of creating a second row when the
+        // same student is registered again.
+        $identityPass = StudentTemporaryPass::query()
+            ->orderByRaw('case when removed_at is null then 0 else 1 end')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->get(['id', 'student_id', 'student_name', 'id_type', 'id_number', 'removed_at'])
+            ->first(function (StudentTemporaryPass $existing) use ($student, $nameKey, $numberKey): bool {
+                if ((int) $existing->student_id === (int) $student->id) {
+                    return true;
+                }
 
-                return $sameName || $sameId;
+                $sameNumber = $existing->id_type === 'student_id'
+                    && StudentTemporaryPass::normalizeIdNumber($existing->id_number) === $numberKey;
+                $sameLegacyName = is_null($existing->student_id)
+                    && StudentTemporaryPass::normalizeName($existing->student_name) === $nameKey;
+
+                return $sameNumber || $sameLegacyName;
             });
 
-        if ($duplicate) {
+        if ($identityPass?->isActive() && (! $pass || $identityPass->id !== $pass->id)) {
             return redirect()->back()->withInput()->withErrors([
-                'student_name' => 'This student already has an active temporary pass (same name or ID number).',
+                'student_id' => 'This student already has an active temporary pass.',
             ]);
         }
 
-        $tapDays = StudentTemporaryPass::tapDayCount($validated['student_name']);
+        // A removed pass keeps its history, so reactivate that same row rather
+        // than adding another record for the same student.
+        $pass = $pass ?? $identityPass;
+
+        $tapDays = StudentTemporaryPass::tapDayCountForStudent($student->id, [
+            $studentName,
+            $identityPass?->student_name,
+            $pass?->student_name,
+        ]);
 
         if ($tapDays >= StudentTemporaryPass::MAX_TAP_DAYS) {
             return redirect()->back()->withInput()->withErrors([
-                'student_name' => "This student has already tapped for {$tapDays} days using a student temporary pass. A student is only allowed ".StudentTemporaryPass::MAX_TAP_DAYS.' temporary pass days.',
+                'student_id' => "This student has already tapped for {$tapDays} days using a student temporary pass. A student is only allowed ".StudentTemporaryPass::MAX_TAP_DAYS.' temporary pass days.',
             ]);
         }
 
         $data = [
-            'student_name' => $validated['student_name'],
-            'id_type' => $validated['id_type'],
-            'id_number' => $validated['id_number'],
+            'student_id' => $student->id,
+            'student_name' => $studentName,
+            'id_type' => 'student_id',
+            'id_number' => $student->student_number,
             'visiting_department' => $validated['visiting_department'],
             'reason' => $validated['reason'],
             'rfid_tag' => $uid,
             'removed_at' => null,
+            'photo_verified_at' => now(),
+            'photo_verified_by' => Auth::id(),
         ];
 
         if ($pass) {
@@ -461,6 +491,64 @@ class GuardController extends Controller
     }
 
     /**
+     * Search student records for the guard's temporary-pass picker.
+     */
+    public function studentSearch(Request $request)
+    {
+        $this->authorizeGuardAccess();
+
+        $search = trim((string) $request->query('q', ''));
+        $year = trim((string) $request->query('year', ''));
+        $section = trim((string) $request->query('section', ''));
+
+        $yearFilter = $year !== '' && $year !== 'All Years';
+        $sectionFilter = $section !== '' && $section !== 'All Sections';
+
+        if ($search === '' && ! $yearFilter && ! $sectionFilter) {
+            return response()->json(['students' => []]);
+        }
+
+        $query = Student::query();
+
+        if ($search !== '') {
+            $terms = preg_split('/[^\p{L}\p{N}]+/u', $search) ?: [];
+
+            foreach ($terms as $term) {
+                if ($term === '') {
+                    continue;
+                }
+
+                $query->where(function ($query) use ($term) {
+                    $query->where('first_name', 'like', "%{$term}%")
+                        ->orWhere('middle_name', 'like', "%{$term}%")
+                        ->orWhere('last_name', 'like', "%{$term}%")
+                        ->orWhere('student_number', 'like', "%{$term}%");
+                });
+            }
+        }
+
+        if ($yearFilter) {
+            $query->where('year_level', $year);
+        }
+
+        if ($sectionFilter) {
+            $query->where('section', $section);
+        }
+
+        $students = $query
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->limit(20)
+            ->get();
+
+        return response()->json([
+            'students' => $students
+                ->map(fn (Student $student) => $this->studentSearchPayload($student))
+                ->all(),
+        ]);
+    }
+
+    /**
      * Display the active Student Temporary Pass list.
      */
     public function visitors()
@@ -468,20 +556,86 @@ class GuardController extends Controller
         $this->authorizeGuardAccess();
 
         $visitors = StudentTemporaryPass::query()
+            ->with('student')
             ->latest()
             ->paginate(self::VISITORS_PER_PAGE)
             ->withQueryString();
+
+        $selectedStudent = Student::find(session()->getOldInput('student_id'));
 
         return view('guards.visitors', [
             'visitors' => $visitors,
             'activeCount' => StudentTemporaryPass::active()->count(),
             'removedCount' => StudentTemporaryPass::whereNotNull('removed_at')->count(),
-            'tapDayCounts' => StudentTemporaryPass::tapDayCounts(
-                $visitors->getCollection()->pluck('student_name')->all()
-            ),
+            'tapDayCounts' => $visitors->getCollection()
+                ->mapWithKeys(fn (StudentTemporaryPass $pass) => [$pass->id => $pass->tapDaysUsed()])
+                ->all(),
             'maxTapDays' => StudentTemporaryPass::MAX_TAP_DAYS,
             'assignedRfidOwners' => $this->assignedRfidOwners(),
+            'sections' => Student::query()
+                ->whereNotNull('section')
+                ->where('section', '!=', '')
+                ->distinct()
+                ->orderBy('section')
+                ->pluck('section')
+                ->all(),
+            'selectedStudent' => $selectedStudent,
+            'selectedStudentPayload' => $selectedStudent
+                ? $this->studentSearchPayload($selectedStudent)
+                : null,
         ]);
+    }
+
+    /**
+     * Fields a student record must have before a temporary pass can be issued.
+     *
+     * @return array<int, string>
+     */
+    private function missingStudentPassFields(Student $student): array
+    {
+        $missing = [];
+
+        if (trim((string) $student->first_name) === '' || trim((string) $student->last_name) === '') {
+            $missing[] = 'name';
+        }
+
+        if (empty($student->year_level)) {
+            $missing[] = 'year level';
+        }
+
+        if (trim((string) $student->section) === '') {
+            $missing[] = 'section';
+        }
+
+        if (trim((string) $student->photo) === '') {
+            $missing[] = 'photo';
+        }
+
+        return $missing;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function studentSearchPayload(Student $student): array
+    {
+        $missing = $this->missingStudentPassFields($student);
+
+        return [
+            'id' => $student->id,
+            'student_number' => $student->student_number,
+            'name' => trim((string) $student->full_name),
+            'course' => $student->course,
+            'year_level' => $student->year_level,
+            'section' => $student->section,
+            'semester' => $student->semester,
+            'status' => $student->status,
+            'photo_url' => $student->photo
+                ? asset('storage/'.ltrim($student->photo, '/'))
+                : null,
+            'eligible' => empty($missing),
+            'missing' => $missing,
+        ];
     }
 
     /**

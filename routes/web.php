@@ -120,6 +120,7 @@ Route::middleware(['auth', 'role:Admin,Security'])->prefix('Security')->group(fu
     Route::post('/student-temporary-pass', [GuardController::class, 'studentTemporaryPassStore'])->name('guard.student-temporary-pass.store');
     Route::post('/temporary-pass', [GuardController::class, 'studentTemporaryPassStore'])->name('guard.temporary-pass.store');
     Route::get('/visitor-temporary-pass', [GuardController::class, 'visitorTemporaryPass'])->name('guard.visitor-temporary-pass.index');
+    Route::get('/students/search', [GuardController::class, 'studentSearch'])->name('guard.students.search');
     Route::get('/visitors', [GuardController::class, 'visitors'])->name('guard.visitors.index');
     Route::delete('/student-temporary-passes/{studentPass}', [GuardController::class, 'studentTemporaryPassDestroy'])->name('guard.student-temporary-pass.destroy');
     Route::delete('/visitors/{visitor}', [GuardController::class, 'visitorDestroy'])->name('guard.visitors.destroy');

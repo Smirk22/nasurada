@@ -208,39 +208,82 @@
                             <i class="bi bi-person-vcard text-success me-2"></i>Student Temporary Pass
                         </h2>
                         <p class="text-muted small mb-3">
-                            A student may use a temporary pass for up to
-                            <strong>{{ $maxTapDays }} tap days</strong>. Once the limit is reached,
-                            the same student name can no longer be registered.
+                            Search the student records, click the registered photo to verify the person, then assign a
+                            spare RFID tag. A student may use a temporary pass for up to
+                            <strong>{{ $maxTapDays }} tap days</strong>.
                         </p>
 
                         <form id="temporaryPassForm" action="{{ route('guard.temporary-pass.store') }}" method="POST" class="row g-3">
                             @csrf
 
-                            <!-- Full Name -->
+                            <input type="hidden" name="student_id" id="student_id" value="{{ old('student_id') }}" required>
+
+                            <!-- Student search -->
                             <div class="col-12">
-                                <label class="form-label small fw-semibold text-secondary" for="student_name">Student Name</label>
-                                <input type="text" name="student_name" id="student_name" required
-                                       class="form-control" placeholder="Student name" autocomplete="name" data-letters-only>
+                                <label class="form-label small fw-semibold text-secondary" for="student_search">Find Student</label>
+                                <div class="row g-2">
+                                    <div class="col-12 col-lg-6">
+                                        <div class="input-group">
+                                            <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
+                                            <input type="text" id="student_search" class="form-control"
+                                                   placeholder="Search student name or student #..." autocomplete="off">
+                                        </div>
+                                    </div>
+                                    <div class="col-6 col-lg-3">
+                                        <select id="student_year_filter" class="form-select" aria-label="Filter by year">
+                                            <option value="All Years">All Years</option>
+                                            <option value="1" @selected(old('student_year') === '1')>Year 1</option>
+                                            <option value="2" @selected(old('student_year') === '2')>Year 2</option>
+                                            <option value="3" @selected(old('student_year') === '3')>Year 3</option>
+                                            <option value="4" @selected(old('student_year') === '4')>Year 4</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-6 col-lg-3">
+                                        <select id="student_section_filter" class="form-select" aria-label="Filter by section">
+                                            <option value="All Sections">All Sections</option>
+                                            @foreach($sections as $section)
+                                                <option value="{{ $section }}" @selected(old('student_section') === $section)>{{ $section }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="small text-muted mt-2" id="student_search_hint">
+                                    Type a name or student # to search the student records.
+                                </div>
+                                <div class="list-group mt-2 d-none" id="student_results"></div>
                             </div>
 
-                            <!-- ID Type & Number -->
-                            <div class="col-12 col-md-6">
-                                <label class="form-label small fw-semibold text-secondary" for="id_type">ID Type</label>
-                                <select name="id_type" id="id_type" required class="form-select">
-                                    <option value="">Select ID</option>
-                                    <option value="school_id">School ID</option>
-                                    <option value="student_id">Student ID</option>
-                                    <option value="national_id">National ID</option>
-                                    <option value="drivers_license">Driver's License</option>
-                                    <option value="passport">Passport</option>
-                                    <option value="registration_card">Registration Card</option>
-                                </select>
-                            </div>
-                            <div class="col-12 col-md-6">
-                                <label class="form-label small fw-semibold text-secondary" for="id_number">ID Number</label>
-                                <input type="text" name="id_number" id="id_number" required
-                                       class="form-control" placeholder="ID #"
-                                       inputmode="numeric" pattern="[0-9]*" data-numbers-only>
+                            <!-- Selected student -->
+                            <div class="col-12 d-none" id="selected_student_card">
+                                <div class="border rounded-3 p-3 bg-light">
+                                    <div class="d-flex flex-column flex-md-row gap-3 align-items-md-center">
+                                        <button type="button" class="btn p-0 border-0 bg-transparent text-center"
+                                                id="selected_student_photo_btn" title="Click to enlarge and verify the registered photo">
+                                            <img id="selected_student_photo" src="" alt="Registered student photo"
+                                                 class="rounded-3 object-fit-cover border" style="width:96px;height:96px;">
+                                            <span class="d-block small text-success fw-semibold mt-1">
+                                                <i class="bi bi-zoom-in me-1"></i>Click photo to verify
+                                            </span>
+                                        </button>
+                                        <div class="flex-grow-1">
+                                            <div class="fw-bold text-dark" id="selected_student_name"></div>
+                                            <div class="small text-muted" id="selected_student_details"></div>
+                                            <div class="mt-1">
+                                                <span class="badge text-bg-secondary" id="selected_student_status"></span>
+                                            </div>
+                                        </div>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" id="change_student_btn">
+                                            Change Student
+                                        </button>
+                                    </div>
+                                    <div class="form-check mt-3">
+                                        <input class="form-check-input" type="checkbox" name="photo_verified"
+                                               id="photo_verified" value="1" required disabled>
+                                        <label class="form-check-label fw-semibold small" for="photo_verified">
+                                            I clicked and checked the registered photo. The person matches this student record.
+                                        </label>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- Visiting -->
@@ -248,9 +291,9 @@
                                 <label class="form-label small fw-semibold text-secondary" for="visiting_department">Visiting</label>
                                 <select name="visiting_department" id="visiting_department" required class="form-select">
                                     <option value="">Department</option>
-                                    <option value="registrar">Registrar</option>
-                                    <option value="admin">Administration</option>
-                                    <option value="faculty">Faculty</option>
+                                    <option value="registrar" @selected(old('visiting_department') === 'registrar')>Registrar</option>
+                                    <option value="admin" @selected(old('visiting_department') === 'admin')>Administration</option>
+                                    <option value="faculty" @selected(old('visiting_department') === 'faculty')>Faculty</option>
                                 </select>
                             </div>
 
@@ -259,11 +302,11 @@
                                 <label class="form-label small fw-semibold text-secondary" for="reason">Reason</label>
                                 <select name="reason" id="reason" required class="form-select">
                                     <option value="">Select reason</option>
-                                    <option value="loss_of_rfid">Loss of RFID</option>
-                                    <option value="loss_of_id">Loss of ID</option>
-                                    <option value="forgot_id">Forgot ID</option>
-                                    <option value="forgot_rfid">Forgot RFID</option>
-                                    <option value="enrolling">Enrolling</option>
+                                    <option value="loss_of_rfid" @selected(old('reason') === 'loss_of_rfid')>Loss of RFID</option>
+                                    <option value="loss_of_id" @selected(old('reason') === 'loss_of_id')>Loss of ID</option>
+                                    <option value="forgot_id" @selected(old('reason') === 'forgot_id')>Forgot ID</option>
+                                    <option value="forgot_rfid" @selected(old('reason') === 'forgot_rfid')>Forgot RFID</option>
+                                    <option value="enrolling" @selected(old('reason') === 'enrolling')>Enrolling</option>
                                 </select>
                             </div>
 
@@ -271,7 +314,9 @@
                             <div class="col-12 rfid-picker">
                                 <label class="form-label small fw-semibold text-secondary" for="temporary_pass_rfid_tag">Assign RFID Tag</label>
                                 <div class="input-group">
-                                    <input type="text" name="rfid_tag" id="temporary_pass_rfid_tag" placeholder="Scan an RFID tag to fill this" class="form-control" autocomplete="off" readonly required>
+                                    <input type="text" name="rfid_tag" id="temporary_pass_rfid_tag"
+                                           value="{{ old('rfid_tag') }}"
+                                           placeholder="Scan an RFID tag to fill this" class="form-control" autocomplete="off" readonly required>
                                     <button type="button" class="btn btn-outline-secondary" id="temporary_pass_rfid_toggle" aria-label="Show RFID scan options">
                                         <i class="bi bi-chevron-down"></i>
                                     </button>
@@ -290,7 +335,7 @@
 
                             <!-- Buttons -->
                             <div class="col-12 d-flex gap-2 pt-1">
-                                <button type="submit" class="btn btn-ieti fw-semibold flex-fill">
+                                <button type="submit" id="temporaryPassSubmit" class="btn btn-ieti fw-semibold flex-fill" disabled>
                                     <i class="bi bi-check2-circle me-1"></i>Issue Student Temporary Pass
                                 </button>
                                 <button type="reset" class="btn btn-outline-secondary fw-semibold flex-fill">
@@ -298,6 +343,22 @@
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+
+                <!-- Registered photo preview -->
+                <div class="modal fade" id="studentPhotoModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered modal-lg">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title" id="studentPhotoModalTitle">Registered Student Photo</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body text-center">
+                                <img id="studentPhotoModalImg" src="" alt="Registered student photo"
+                                     class="img-fluid rounded-3 border" style="max-height: 75vh;">
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -332,16 +393,22 @@
                             <tbody>
                                 @forelse($visitors as $pass)
                                     @php
-                                        $nameKey = \App\Models\StudentTemporaryPass::normalizeName($pass->student_name);
-                                        $tapDays = $tapDayCounts[$nameKey] ?? 0;
+                                        $tapDays = $tapDayCounts[$pass->id] ?? 0;
                                         $limitReached = $tapDays >= $maxTapDays;
                                     @endphp
                                     <tr>
                                         <td class="ps-4">
                                             <div class="d-flex align-items-center gap-2">
-                                                <span class="student-avatar">
-                                                    {{ strtoupper(substr($pass->student_name, 0, 1)) }}
-                                                </span>
+                                                @if($pass->student?->photo)
+                                                    <img src="{{ asset('storage/' . ltrim($pass->student->photo, '/')) }}"
+                                                         alt="{{ $pass->student_name }}"
+                                                         class="rounded-circle object-fit-cover"
+                                                         style="width:40px;height:40px;">
+                                                @else
+                                                    <span class="student-avatar">
+                                                        {{ strtoupper(substr($pass->student_name, 0, 1)) }}
+                                                    </span>
+                                                @endif
                                                 <div>
                                                     <div class="fw-semibold text-dark">{{ $pass->student_name }}</div>
                                                     <span class="badge text-bg-info">Student</span>
@@ -691,6 +758,264 @@
                 this.value = this.value.replace(/\D/g, '');
             });
         }
+    </script>
+
+    <!-- Student record search and photo verification -->
+    <script>
+        (function () {
+            const form = document.getElementById('temporaryPassForm');
+
+            if (!form) {
+                return;
+            }
+
+            const searchUrl = @json(route('guard.students.search'));
+            const searchInput = document.getElementById('student_search');
+            const yearFilter = document.getElementById('student_year_filter');
+            const sectionFilter = document.getElementById('student_section_filter');
+            const results = document.getElementById('student_results');
+            const hint = document.getElementById('student_search_hint');
+            const studentIdInput = document.getElementById('student_id');
+            const selectedCard = document.getElementById('selected_student_card');
+            const selectedName = document.getElementById('selected_student_name');
+            const selectedDetails = document.getElementById('selected_student_details');
+            const selectedStatus = document.getElementById('selected_student_status');
+            const selectedPhoto = document.getElementById('selected_student_photo');
+            const selectedPhotoBtn = document.getElementById('selected_student_photo_btn');
+            const changeStudentBtn = document.getElementById('change_student_btn');
+            const photoVerified = document.getElementById('photo_verified');
+            const submitBtn = document.getElementById('temporaryPassSubmit');
+
+            const photoModalEl = document.getElementById('studentPhotoModal');
+            const photoModalImg = document.getElementById('studentPhotoModalImg');
+            const photoModalTitle = document.getElementById('studentPhotoModalTitle');
+            const photoModal = new bootstrap.Modal(photoModalEl);
+
+            let selectedStudent = null;
+            let searchTimer = null;
+
+            function showPhotoModal(student) {
+                if (!student || !student.photo_url) {
+                    return;
+                }
+
+                photoModalImg.src = student.photo_url;
+                photoModalTitle.textContent = (student.name || 'Student') + ' - Registered Photo';
+                photoModal.show();
+            }
+
+            function updateSubmitState() {
+                submitBtn.disabled = !(selectedStudent && photoVerified.checked);
+            }
+
+            function resetVerification() {
+                photoVerified.checked = false;
+                photoVerified.disabled = true;
+                updateSubmitState();
+            }
+
+            function clearSelectedStudent() {
+                selectedStudent = null;
+                studentIdInput.value = '';
+                selectedCard.classList.add('d-none');
+                selectedPhoto.src = '';
+                resetVerification();
+            }
+
+            function selectStudent(student) {
+                if (!student || !student.eligible) {
+                    return;
+                }
+
+                selectedStudent = student;
+                studentIdInput.value = student.id;
+                selectedName.textContent = student.name;
+                selectedStatus.textContent = student.status || '';
+                selectedStatus.className = 'badge ' + (student.status === 'Enrolled' ? 'text-bg-success' : 'text-bg-secondary');
+
+                selectedDetails.textContent = [
+                    student.student_number,
+                    student.course,
+                    student.year_level ? 'Year ' + student.year_level : null,
+                    student.section,
+                    student.semester
+                ].filter(Boolean).join(' • ');
+
+                selectedPhoto.src = student.photo_url || '';
+                selectedCard.classList.remove('d-none');
+                results.classList.add('d-none');
+                results.innerHTML = '';
+                resetVerification();
+            }
+
+            function makeResultItem(student) {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'list-group-item list-group-item-action d-flex align-items-center gap-3 text-start';
+                item.disabled = !student.eligible;
+
+                if (!student.eligible) {
+                    item.classList.add('opacity-75');
+                }
+
+                const photoWrap = document.createElement('span');
+                photoWrap.className = 'flex-shrink-0';
+
+                if (student.photo_url) {
+                    const img = document.createElement('img');
+                    img.src = student.photo_url;
+                    img.alt = student.name;
+                    img.className = 'rounded-circle object-fit-cover border';
+                    img.style.width = '46px';
+                    img.style.height = '46px';
+                    img.title = 'Click to enlarge the registered photo';
+                    img.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        showPhotoModal(student);
+                    });
+                    photoWrap.appendChild(img);
+                } else {
+                    const placeholder = document.createElement('span');
+                    placeholder.className = 'd-inline-flex align-items-center justify-content-center rounded-circle bg-secondary-subtle text-secondary fw-bold';
+                    placeholder.style.width = '46px';
+                    placeholder.style.height = '46px';
+                    placeholder.textContent = '?';
+                    photoWrap.appendChild(placeholder);
+                }
+
+                const info = document.createElement('span');
+                info.className = 'flex-grow-1';
+
+                const name = document.createElement('span');
+                name.className = 'd-block fw-semibold text-dark';
+                name.textContent = student.name || 'Unnamed student';
+
+                const details = document.createElement('span');
+                details.className = 'd-block small text-muted';
+                details.textContent = [
+                    student.student_number,
+                    student.course,
+                    student.year_level ? 'Year ' + student.year_level : null,
+                    student.section,
+                    student.status
+                ].filter(Boolean).join(' • ');
+
+                info.appendChild(name);
+                info.appendChild(details);
+
+                item.appendChild(photoWrap);
+                item.appendChild(info);
+
+                const badge = document.createElement('span');
+
+                if (student.eligible) {
+                    badge.className = 'badge text-bg-success';
+                    badge.textContent = 'Select';
+                    item.addEventListener('click', function () {
+                        selectStudent(student);
+                    });
+                } else {
+                    badge.className = 'badge text-bg-danger';
+                    badge.textContent = 'Missing ' + (student.missing || []).join(', ');
+                }
+
+                item.appendChild(badge);
+
+                return item;
+            }
+
+            function runStudentSearch() {
+                const q = searchInput.value.trim();
+                const year = yearFilter.value;
+                const section = sectionFilter.value;
+
+                if (!q && year === 'All Years' && section === 'All Sections') {
+                    results.classList.add('d-none');
+                    results.innerHTML = '';
+                    hint.textContent = 'Type a name or student # to search the student records.';
+                    return;
+                }
+
+                const params = new URLSearchParams({ q: q, year: year, section: section });
+
+                fetch(searchUrl + '?' + params.toString(), {
+                    headers: { 'Accept': 'application/json' },
+                    cache: 'no-store'
+                })
+                    .then(function (response) {
+                        if (!response.ok) {
+                            throw new Error('search failed');
+                        }
+
+                        return response.json();
+                    })
+                    .then(function (data) {
+                        const students = data.students || [];
+                        results.innerHTML = '';
+
+                        if (!students.length) {
+                            results.classList.add('d-none');
+                            hint.innerHTML = '<span class="text-danger">No matching student record. Refer the student to the registrar.</span>';
+                            return;
+                        }
+
+                        hint.innerHTML = '<span class="text-muted">Click a student to select. A student without a name, year level, section, or photo cannot be selected.</span>';
+
+                        students.forEach(function (student) {
+                            results.appendChild(makeResultItem(student));
+                        });
+
+                        results.classList.remove('d-none');
+                    })
+                    .catch(function () {
+                        results.classList.add('d-none');
+                        hint.innerHTML = '<span class="text-danger">Could not search student records right now. Try again.</span>';
+                    });
+            }
+
+            searchInput.addEventListener('input', function () {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(runStudentSearch, 300);
+            });
+
+            yearFilter.addEventListener('change', runStudentSearch);
+            sectionFilter.addEventListener('change', runStudentSearch);
+
+            selectedPhotoBtn.addEventListener('click', function () {
+                if (!selectedStudent) {
+                    return;
+                }
+
+                showPhotoModal(selectedStudent);
+                photoVerified.disabled = false;
+            });
+
+            photoVerified.addEventListener('change', updateSubmitState);
+
+            changeStudentBtn.addEventListener('click', function () {
+                clearSelectedStudent();
+                searchInput.focus();
+            });
+
+            form.addEventListener('reset', function () {
+                window.setTimeout(function () {
+                    clearSelectedStudent();
+                    searchInput.value = '';
+                    yearFilter.value = 'All Years';
+                    sectionFilter.value = 'All Sections';
+                    results.classList.add('d-none');
+                    results.innerHTML = '';
+                    hint.textContent = 'Type a name or student # to search the student records.';
+                }, 0);
+            });
+
+            const initialStudent = @json($selectedStudentPayload);
+
+            if (initialStudent && initialStudent.eligible) {
+                selectStudent(initialStudent);
+            }
+        })();
     </script>
     @include('partials.idle-logout')
 

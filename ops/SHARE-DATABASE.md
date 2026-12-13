@@ -73,7 +73,8 @@ normally the host.
    http://192.168.100.2:8000
    ```
    Replace `192.168.100.2` with the host's current LAN IP.
-3. Run **`ops\connect-to-server.bat`** (or the **IETI SEVS (Connect to Host)**
+3. Test the connection with **`ops\check-server.bat`** before opening the app.
+4. Run **`ops\connect-to-server.bat`** (or the **IETI SEVS (Connect to Host)**
    shortcut). It checks the host and opens the login page.
 4. Do **not** run the normal **IETI SEVS** shortcut on the client. If you already
    started it, close the black "PHP Development Server" window.
@@ -107,10 +108,23 @@ php artisan tinker --execute="dump(App\Models\EntryLog::whereDate('date', today(
 The number must increase. Then open the host address on the client and confirm
 the same tap appears in the Live Entry Feed.
 
-If the client cannot connect, check in this order:
+If the client cannot connect, run **`ops\check-server.bat`** on the client. It
+says exactly which part failed (host off, port blocked, or server not running).
+To diagnose from the host side, run **`ops\host-status.bat`** on the host - it
+shows the host's IP, whether the server is listening on `0.0.0.0:8000`, and
+whether the firewall rule exists.
 
-1. `ping <host-ip>` from the client.
+Manual checks, in this order:
+
+1. `ping <host-ip>` from the client. A failed ping does not always mean the
+   host is off - Windows devices may block pings. The check script tests the
+   real server port as well.
 2. Open `http://<host-ip>:8000/up` in the client's browser. It must return a
    small "OK" response.
 3. Run `ops\allow-lan-access.bat` **as Administrator** on the host.
 4. Confirm Windows classifies the network as **Private**, not Public.
+5. Confirm both devices are on the **same** network: compare the `ipconfig`
+   IPv4 addresses (they must share the first three numbers, e.g.
+   `192.168.100.x`) and the same Default Gateway.
+6. If the host's IP changed, update `ops\server-url.txt` on the client and run
+   `ops\check-server.bat` again.
