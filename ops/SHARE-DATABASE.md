@@ -99,6 +99,26 @@ This is more work than the one-host setup and is only needed if both machines
 must keep running the app independently. A shared SQLite file is not a safe
 option.
 
+## Which database am I looking at?
+
+Only the **host's** `database\database.sqlite` contains the real data. The client
+still has its own `database\database.sqlite` file from before it became a
+client, but the app on the client never uses it. Opening that file in a SQLite
+viewer and finding "missing" students/passes is expected - you are looking at a
+different database.
+
+To inspect the real data, open the host's file (on the laptop):
+
+```text
+C:\<project folder>\database\database.sqlite
+```
+
+Or run this on the host:
+
+```bat
+php artisan tinker --execute="dump(App\Models\StudentTemporaryPass::orderByDesc('id')->get(['id','student_id','student_name','removed_at'])->toArray());"
+```
+
 ## Quick checks
 
 On the host, count today's scans before and after a tap:

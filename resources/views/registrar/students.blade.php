@@ -205,18 +205,9 @@
                                         @endif
                                     </td>
                                     <td>
-                                        <div class="d-flex align-items-center gap-2">
-                                            <span class="badge rounded-pill {{ $student->status === 'Enrolled' ? 'text-bg-success' : 'text-bg-danger' }}">
-                                                {{ $student->status }}
-                                            </span>
-                                            <form action="{{ route('registrar.students.photo', $student->id) }}" method="POST" enctype="multipart/form-data" class="d-inline">
-                                                @csrf
-                                                <input type="file" name="photo" id="photo_{{ $student->id }}" accept="image/*" class="d-none" onchange="this.form.submit()">
-                                                <label for="photo_{{ $student->id }}" class="btn btn-sm btn-outline-secondary mb-0" title="Insert photo">
-                                                    <i class="bi bi-camera"></i>
-                                                </label>
-                                            </form>
-                                        </div>
+                                        <span class="badge rounded-pill {{ $student->status === 'Enrolled' ? 'text-bg-success' : 'text-bg-danger' }}">
+                                            {{ $student->status }}
+                                        </span>
                                     </td>
                                     <td class="pe-4 text-end">
                                         <div class="d-inline-flex gap-1">
@@ -266,16 +257,18 @@
     <div class="modal fade" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
-                <form action="{{ route('registrar.students.store') }}" method="POST" onsubmit="return validateAddForm()">
+                <form action="{{ route('registrar.students.store') }}" method="POST" enctype="multipart/form-data" onsubmit="return validateAddForm()">
                     @csrf
                     <div class="modal-header">
                         <h5 class="modal-title fw-bold" id="addModalLabel">Add New Student</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
+                        <p class="small text-muted mb-3"><span class="text-danger fw-bold">*</span> Required fields</p>
+
                         <!-- Student Number -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="add_student_number">Student Number (3 Letters + 8 Numbers)</label>
+                            <label class="form-label small fw-semibold text-secondary" for="add_student_number">Student Number (3 Letters + 8 Numbers) <span class="text-danger">*</span></label>
                             <input
                                 type="text"
                                 name="student_number"
@@ -296,7 +289,7 @@
                         <!-- Name -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_first_name">First Name</label>
+                                <label class="form-label small fw-semibold text-secondary" for="add_first_name">First Name <span class="text-danger">*</span></label>
                                 <input type="text" name="first_name" id="add_first_name" placeholder="First Name" required class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="add_first_error">Letters only (no numbers)</div>
                             </div>
@@ -308,7 +301,7 @@
                         </div>
                         <div class="row g-2 mb-3">
                             <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_last_name">Last Name</label>
+                                <label class="form-label small fw-semibold text-secondary" for="add_last_name">Last Name <span class="text-danger">*</span></label>
                                 <input type="text" name="last_name" id="add_last_name" placeholder="Last Name" required class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="add_last_error">Letters only (no numbers)</div>
                             </div>
@@ -320,7 +313,7 @@
 
                         <!-- Course -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="add_course">Course</label>
+                            <label class="form-label small fw-semibold text-secondary" for="add_course">Course <span class="text-danger">*</span></label>
                             <select name="course" id="add_course" required class="form-select">
                                 <option value="">-- Select Course --</option>
                                 <option value="BSIT">BSIT (Bachelor of Science in Information Technology)</option>
@@ -330,7 +323,7 @@
                         <!-- Year Level, Semester & Section -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_year_level">Year Level</label>
+                                <label class="form-label small fw-semibold text-secondary" for="add_year_level">Year Level <span class="text-danger">*</span></label>
                                 <select name="year_level" id="add_year_level" required class="form-select">
                                     <option value="">-- Select Year --</option>
                                     <option value="1">1st Year</option>
@@ -340,7 +333,7 @@
                                 </select>
                             </div>
                             <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_semester">Semester</label>
+                                <label class="form-label small fw-semibold text-secondary" for="add_semester">Semester <span class="text-danger">*</span></label>
                                 <select name="semester" id="add_semester" required class="form-select" disabled>
                                     <option value="">-- Select Year First --</option>
                                     @foreach(($semesters ?? ['1st Semester','2nd Semester']) as $sem)
@@ -350,7 +343,7 @@
                             </div>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="add_section">Section</label>
+                            <label class="form-label small fw-semibold text-secondary" for="add_section">Section <span class="text-danger">*</span></label>
                             <select name="section" id="add_section" required class="form-select" disabled>
                                 <option value="">-- Select Semester First --</option>
                             </select>
@@ -369,21 +362,22 @@
 
                         <!-- Phone Number -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="add_phone_number">Phone Number</label>
-                            <input type="tel" name="phone_number" id="add_phone_number" placeholder="e.g., 09171234567" class="form-control" autocomplete="off">
+                            <label class="form-label small fw-semibold text-secondary" for="add_phone_number">Phone Number <span class="text-danger">*</span></label>
+                            <input type="tel" name="phone_number" id="add_phone_number" placeholder="e.g., 09171234567" required class="form-control" autocomplete="off">
                             <div class="text-danger small hidden" id="add_phone_error">Enter a valid PH mobile number (e.g., 09171234567 or +639171234567)</div>
                             <div class="form-text">Receives an SMS confirmation when the student enters the school premises.</div>
                         </div>
 
                         <!-- RFID Tag -->
                         <div class="rfid-picker" id="add_rfid_picker">
-                            <label class="form-label small fw-semibold text-secondary" for="add_rfid_tag">RFID Tag</label>
+                            <label class="form-label small fw-semibold text-secondary" for="add_rfid_tag">RFID Tag <span class="text-danger">*</span></label>
                             <div class="input-group">
                                 <input type="text" name="rfid_tag" id="add_rfid_tag" placeholder="Scan an RFID tag to assign it" class="form-control" autocomplete="off" readonly>
                                 <button type="button" class="btn btn-outline-secondary" id="add_rfid_toggle" aria-label="Show RFID scan options">
                                     <i class="bi bi-chevron-down"></i>
                                 </button>
                             </div>
+                            <div class="text-danger small mt-1 d-none" id="add_rfid_required_error">Scan an RFID tag to assign it.</div>
                             <div class="rfid-dropdown d-none" id="add_rfid_dropdown">
                                 <div class="p-2">
                                     <button type="button" class="btn btn-ieti btn-sm w-100 fw-semibold" id="scan_rfid_btn">
@@ -394,6 +388,15 @@
                                     <div class="small text-danger mt-2 d-none" id="add_rfid_warning"></div>
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Student Photo -->
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-secondary" for="add_photo">Student Photo <span class="text-danger">*</span></label>
+                            <input type="file" name="photo" id="add_photo" accept="image/jpeg,image/png,image/webp" required class="form-control">
+                            <div class="form-text">Required. Clear photo of the student's face (JPG, PNG, or WebP, max 2 MB).</div>
+                            <div class="text-danger small mt-1 d-none" id="add_photo_error">A student photo is required.</div>
+                            <img id="add_photo_preview" src="" alt="Student photo preview" class="mt-2 rounded border d-none" style="width:80px;height:80px;object-fit:cover;">
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -1310,6 +1313,28 @@
             });
         });
 
+        // Preview the photo chosen in the Add Student form.
+        const addPhotoField = document.getElementById('add_photo');
+        if (addPhotoField) {
+            addPhotoField.addEventListener('change', function () {
+                const preview = document.getElementById('add_photo_preview');
+                const file = this.files && this.files[0];
+
+                if (!preview) {
+                    return;
+                }
+
+                if (!file) {
+                    preview.src = '';
+                    preview.classList.add('d-none');
+                    return;
+                }
+
+                preview.src = URL.createObjectURL(file);
+                preview.classList.remove('d-none');
+            });
+        }
+
         // Validation for Add Form
         function validateAddForm() {
             let valid = true;
@@ -1346,14 +1371,34 @@
                 document.getElementById('add_last_error').classList.add('hidden');
             }
 
-            // Validate Phone Number (optional, PH mobile format)
+            // Validate Phone Number (required, PH mobile format)
             const addPhone = document.getElementById('add_phone_number').value.trim();
             const phoneRegex = /^(?:\+?63|0)9\d{9}$/;
-            if (addPhone !== '' && !phoneRegex.test(addPhone)) {
+            if (addPhone === '' || !phoneRegex.test(addPhone)) {
                 document.getElementById('add_phone_error').classList.remove('hidden');
                 valid = false;
             } else {
                 document.getElementById('add_phone_error').classList.add('hidden');
+            }
+
+            // Validate RFID Tag (required)
+            const addRfid = document.getElementById('add_rfid_tag').value.trim();
+            const rfidRequiredError = document.getElementById('add_rfid_required_error');
+            if (addRfid === '') {
+                rfidRequiredError.classList.remove('d-none');
+                valid = false;
+            } else {
+                rfidRequiredError.classList.add('d-none');
+            }
+
+            // Validate Student Photo (required)
+            const addPhotoInput = document.getElementById('add_photo');
+            const photoError = document.getElementById('add_photo_error');
+            if (!addPhotoInput.files || addPhotoInput.files.length === 0) {
+                photoError.classList.remove('d-none');
+                valid = false;
+            } else {
+                photoError.classList.add('d-none');
             }
 
             return valid;

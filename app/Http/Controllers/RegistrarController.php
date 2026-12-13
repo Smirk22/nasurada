@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use RuntimeException;
@@ -459,11 +460,14 @@ class RegistrarController extends Controller
             // Section - Must match the selected year level and semester
             'section' => ['required', 'string', Rule::in($this->sectionsForYearSemester($request->input('year_level'), $request->input('semester')))],
 
-            // Phone Number - Optional, Philippine mobile number (e.g., 09171234567 or +639171234567)
-            'phone_number' => ['nullable', 'string', 'max:20', 'regex:/^(?:\+?63|0)9\d{9}$/'],
+            // Phone Number - Required, Philippine mobile number (e.g., 09171234567 or +639171234567)
+            'phone_number' => ['required', 'string', 'max:20', 'regex:/^(?:\+?63|0)9\d{9}$/'],
 
-            // RFID Tag - Optional, unique
-            'rfid_tag' => 'nullable|string|unique:students,rfid_tag',
+            // RFID Tag - Required, unique
+            'rfid_tag' => 'required|string|unique:students,rfid_tag',
+
+            // Photo - Required, JPG/JPEG/PNG/WebP up to 2 MB
+            'photo' => 'required|file|max:2048',
         ], [
             'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
@@ -476,10 +480,30 @@ class RegistrarController extends Controller
             'semester.required' => 'Semester is required.',
             'semester.in' => 'Semester must be 1st Semester or 2nd Semester.',
             'section.in' => 'Selected section is not valid for the chosen year level and semester.',
+            'phone_number.required' => 'Phone Number is required.',
             'phone_number.regex' => 'Phone Number must be a valid PH mobile number (e.g., 09171234567 or +639171234567).',
+            'rfid_tag.required' => 'RFID Tag is required. Scan a tag to assign it.',
             'rfid_tag.unique' => 'This RFID tag is already assigned to another student.',
+            'photo.required' => 'A student photo is required before registering.',
+            'photo.file' => 'The uploaded photo is not a valid file.',
+            'photo.max' => 'The photo must not be larger than 2 MB.',
         ]);
 
+        $file = $request->file('photo');
+        $extension = strtolower($file->getClientOriginalExtension());
+        $imageInfo = @getimagesize($file->getRealPath());
+
+        if (! in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true) || ! $imageInfo) {
+            return redirect()->back()->withInput()->withErrors([
+                'photo' => 'The photo must be a valid JPG, JPEG, PNG, or WebP image.',
+            ]);
+        }
+
+        $filename = Str::random(40).'.'.$extension;
+        Storage::disk('public')->putFileAs('student-photos', $file, $filename);
+
+        unset($validated['photo']);
+        $validated['photo'] = 'student-photos/'.$filename;
         $validated['status'] = 'Enrolled';
         $validated['school_year'] = Student::currentSchoolYear();
         $validated['enrollment_confirmed'] = true;
