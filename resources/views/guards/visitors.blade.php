@@ -207,12 +207,6 @@
                         <h2 class="h5 fw-bold text-dark mb-3">
                             <i class="bi bi-person-vcard text-success me-2"></i>Student Temporary Pass
                         </h2>
-                        <p class="text-muted small mb-3">
-                            Search the student records, click the registered photo to verify the person, then assign a
-                            spare RFID tag. A student may use a temporary pass for up to
-                            <strong>{{ $maxTapDays }} tap days</strong>, and only
-                            <strong>one registration per day</strong> once they have tapped in and out.
-                        </p>
 
                         <form id="temporaryPassForm" action="{{ route('guard.temporary-pass.store') }}" method="POST" class="row g-3">
                             @csrf
@@ -285,17 +279,6 @@
                                         </label>
                                     </div>
                                 </div>
-                            </div>
-
-                            <!-- Visiting -->
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold text-secondary" for="visiting_department">Visiting</label>
-                                <select name="visiting_department" id="visiting_department" required class="form-select">
-                                    <option value="">Department</option>
-                                    <option value="registrar" @selected(old('visiting_department') === 'registrar')>Registrar</option>
-                                    <option value="admin" @selected(old('visiting_department') === 'admin')>Administration</option>
-                                    <option value="faculty" @selected(old('visiting_department') === 'faculty')>Faculty</option>
-                                </select>
                             </div>
 
                             <!-- Reason -->
@@ -382,7 +365,6 @@
                                     <th class="ps-4 py-3">Student</th>
                                     <th class="py-3">ID Type</th>
                                     <th class="py-3">ID Number</th>
-                                    <th class="py-3">Visiting</th>
                                     <th class="py-3">Reason</th>
                                     <th class="py-3">RFID Tag</th>
                                     <th class="py-3">Taps / Days</th>
@@ -428,9 +410,6 @@
                                             } }}
                                         </td>
                                         <td class="text-muted">{{ $pass->id_number }}</td>
-                                        <td class="text-muted">
-                                            {{ ucfirst(str_replace('_', ' ', $pass->visiting_department)) }}
-                                        </td>
                                         <td class="text-muted">
                                             {{ $pass->reason ? ucfirst(str_replace('_', ' ', $pass->reason)) : '—' }}
                                         </td>
