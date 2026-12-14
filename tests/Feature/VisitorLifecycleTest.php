@@ -323,7 +323,6 @@ class VisitorLifecycleTest extends TestCase
         $this->actingAs($guard)
             ->post('/Security/student-temporary-pass', [
                 'student_id' => $student->id,
-                'visiting_department' => 'registrar',
                 'reason' => 'loss_of_rfid',
                 'rfid_tag' => 'TAPOUT-TAG',
                 'photo_verified' => '1',

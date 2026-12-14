@@ -320,7 +320,6 @@ class GuardController extends Controller
     {
         $validated = $request->validate([
             'student_id' => 'required|integer|exists:students,id',
-            'visiting_department' => 'required|string|max:255',
             'reason' => 'required|in:loss_rfid,loss_of_rfid,loss_id,loss_of_id,forgot_id,forgot_rfid,enrolling',
             'rfid_tag' => 'required|string|max:32',
             'photo_verified' => 'required|accepted',
@@ -433,7 +432,6 @@ class GuardController extends Controller
             'student_name' => $studentName,
             'id_type' => 'student_id',
             'id_number' => $student->student_number,
-            'visiting_department' => $validated['visiting_department'],
             'reason' => $validated['reason'],
             'registered_at' => now(),
             'rfid_tag' => $uid,
