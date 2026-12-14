@@ -383,8 +383,27 @@
                             </div>
 
                             @if($recentActivities->hasPages())
-                                <div class="mt-4 border-t border-slate-100 pt-4">
-                                    {{ $recentActivities->fragment('recent-student-activity')->links() }}
+                                @php($activityPaginator = $recentActivities->fragment('recent-student-activity'))
+                                <div class="mt-4 border-t border-slate-100 pt-4 flex flex-wrap items-center justify-between gap-3">
+                                    <p class="text-xs text-slate-500">
+                                        Showing
+                                        <span class="font-semibold text-slate-700">{{ $recentActivities->firstItem() }}</span>–<span class="font-semibold text-slate-700">{{ $recentActivities->lastItem() }}</span>
+                                        of <span class="font-semibold text-slate-700">{{ $recentActivities->total() }}</span> results
+                                    </p>
+
+                                    <div class="inline-flex items-center overflow-hidden rounded-md border border-slate-300 bg-white">
+                                        @if($recentActivities->onFirstPage())
+                                            <span class="cursor-not-allowed px-3 py-1.5 text-slate-300" aria-disabled="true" aria-label="Previous page">&lsaquo;</span>
+                                        @else
+                                            <a href="{{ $activityPaginator->previousPageUrl() }}" rel="prev" class="px-3 py-1.5 text-slate-600 hover:bg-slate-50" aria-label="Previous page">&lsaquo;</a>
+                                        @endif
+
+                                        @if($recentActivities->hasMorePages())
+                                            <a href="{{ $activityPaginator->nextPageUrl() }}" rel="next" class="border-l border-slate-300 px-3 py-1.5 text-slate-600 hover:bg-slate-50" aria-label="Next page">&rsaquo;</a>
+                                        @else
+                                            <span class="cursor-not-allowed border-l border-slate-300 px-3 py-1.5 text-slate-300" aria-disabled="true" aria-label="Next page">&rsaquo;</span>
+                                        @endif
+                                    </div>
                                 </div>
                             @endif
                         </div>
