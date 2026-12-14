@@ -627,8 +627,8 @@
                             </td>
                             <td class="text-muted">Year ${escapeHtml(student.year_level || '-')} &middot; ${escapeHtml(student.section || '-')}</td>
                             <td class="text-muted">${dateLabel}</td>
-                            <td>${escapeHtml(log.time_in || '-')}</td>
-                            <td class="text-muted">${escapeHtml(log.time_out || '-')}</td>
+                            <td>${formatTime(log.time_in)}</td>
+                            <td class="text-muted">${formatTime(log.time_out)}</td>
                             <td class="pe-3">${status}</td>
                         </tr>
                     `;
@@ -721,6 +721,21 @@
             if (isNaN(parsed.getTime())) return escapeHtml(dateStr);
 
             return parsed.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+        }
+
+        // Entry log times are stored as H:i:s in Asia/Manila (the app timezone).
+        // Show them as 12-hour Philippine time, e.g. "8:25 PM" instead of "20:25:19".
+        function formatTime(timeStr) {
+            const text = String(timeStr || '');
+            const match = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+
+            if (!match) return text ? escapeHtml(text) : '-';
+
+            let hours = Number(match[1]);
+            const suffix = hours >= 12 ? 'PM' : 'AM';
+            hours = hours % 12 || 12;
+
+            return `${hours}:${match[2]} ${suffix}`;
         }
 
         function escapeHtml(value) {

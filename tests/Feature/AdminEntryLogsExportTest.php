@@ -130,13 +130,13 @@ class AdminEntryLogsExportTest extends TestCase
             'Student No', 'Name', 'Year', 'Section', 'Time In', 'Time Out', 'Status', 'Date', 'Reason for access denied',
         ], $rows[0]);
         $this->assertContains([
-            'MAR87654321', 'Juan Cruz', '1', 'S1A1', '08:00:00', '17:00:00', 'granted', '2026-11-20', 'N/A',
+            'MAR87654321', 'Juan Cruz', '1', 'S1A1', '8:00 AM', '5:00 PM', 'granted', '2026-11-20', 'N/A',
         ], $rows);
         $this->assertContains([
-            'ENG12345678', 'Maria Santos', '2', 'S3B1', '09:30:00', '', 'denied', '2026-11-21', 'Lost RFID',
+            'ENG12345678', 'Maria Santos', '2', 'S3B1', '9:30 AM', '', 'denied', '2026-11-21', 'Lost RFID',
         ], $rows);
         $this->assertContains([
-            '', 'Pedro Pan', '', '', '10:15:00', '', 'granted', '2026-11-22', 'N/A',
+            '', 'Pedro Pan', '', '', '10:15 AM', '', 'granted', '2026-11-22', 'N/A',
         ], $rows);
     }
 

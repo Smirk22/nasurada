@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\EntryLog;
 use App\Models\Student;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -252,8 +253,8 @@ class AdminController extends Controller
                             $name,
                             $student?->year_level,
                             $student?->section,
-                            $log->time_in,
-                            $log->time_out,
+                            $this->formatManilaTime($log->time_in),
+                            $this->formatManilaTime($log->time_out),
                             $log->status,
                             $log->date,
                             $log->reason ?: 'N/A',
@@ -367,6 +368,18 @@ class AdminController extends Controller
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * Format a stored H:i:s entry-log time as 12-hour Asia/Manila time.
+     */
+    private function formatManilaTime(?string $time): string
+    {
+        if (! $time) {
+            return '';
+        }
+
+        return Carbon::createFromFormat('H:i:s', $time, config('app.timezone'))->format('g:i A');
     }
 
     private function csvValue(mixed $value): string
