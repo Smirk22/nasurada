@@ -90,6 +90,22 @@ class RegistrarStudentStoreTest extends TestCase
         Storage::disk('public')->assertExists($student->photo);
     }
 
+    public function test_student_section_options_follow_the_bsit_year_and_semester_chart(): void
+    {
+        $this->actingAs($this->registrar())
+            ->get('/registrar/students')
+            ->assertOk()
+            ->assertSee('S2A2')
+            ->assertSee('S2B2')
+            ->assertSee('S2C2')
+            ->assertSee('S4B2')
+            ->assertSee('S4C2')
+            ->assertSee('S6B3')
+            ->assertSee('S6C3')
+            ->assertSee('S8C3')
+            ->assertSee('S8C4');
+    }
+
     public function test_non_image_photo_is_rejected(): void
     {
         Storage::fake('public');

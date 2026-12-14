@@ -29,10 +29,10 @@ class RegistrarController extends Controller
      * @var array<int, array<string, array<int, string>>>
      */
     private const DEFAULT_SECTIONS_BY_YEAR_SEMESTER = [
-        1 => ['1st Semester' => ['S1A1', 'S1B1', 'S1C1'], '2nd Semester' => ['S1A1', 'S1B1', 'S1C1']],
-        2 => ['1st Semester' => ['S3B1', 'S3C1'], '2nd Semester' => ['S3B1', 'S3C1']],
-        3 => ['1st Semester' => ['S5B2', 'S5C2'], '2nd Semester' => ['S5B2', 'S5C2']],
-        4 => ['1st Semester' => ['S7C3', 'S7C4'], '2nd Semester' => ['S7C3', 'S7C4']],
+        1 => ['1st Semester' => ['S1A1', 'S1B1', 'S1C1'], '2nd Semester' => ['S2A2', 'S2B2', 'S2C2']],
+        2 => ['1st Semester' => ['S3B1', 'S3C1'], '2nd Semester' => ['S4B2', 'S4C2']],
+        3 => ['1st Semester' => ['S5B2', 'S5C2'], '2nd Semester' => ['S6B3', 'S6C3']],
+        4 => ['1st Semester' => ['S7C3', 'S7C4'], '2nd Semester' => ['S8C3', 'S8C4']],
     ];
 
     private const SECTIONS_SETTING_KEY = 'student_sections_by_year_semester';
