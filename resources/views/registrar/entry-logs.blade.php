@@ -871,6 +871,18 @@
 
         showSelectedDateLabel();
         renderRecentStudentNumber();
+
+        const initialStudentNumber = @json(request('student_number'));
+
+        if (initialStudentNumber) {
+            const initialStudentInput = document.getElementById('studentNumberInput');
+
+            if (initialStudentInput) {
+                initialStudentInput.value = initialStudentNumber;
+                openStudentModal();
+            }
+        }
+
         refreshSummary();
         setInterval(refreshSummary, 4000);
     </script>

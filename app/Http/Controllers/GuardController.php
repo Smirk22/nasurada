@@ -243,10 +243,12 @@ class GuardController extends Controller
 
         $uid = strtoupper(preg_replace('/\s+/', '', $validated['rfid_tag']));
 
-        $tagAlreadyUsedByStudent = Student::whereRaw(
-            "UPPER(REPLACE(rfid_tag, ' ', '')) = ?",
-            [$uid]
-        )->exists();
+        $tagAlreadyUsedByStudent = Student::query()
+            ->where(function ($query) use ($uid) {
+                $query->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+                    ->orWhereRaw("UPPER(REPLACE(archived_rfid_tag, ' ', '')) = ?", [$uid]);
+            })
+            ->exists();
 
         if ($tagAlreadyUsedByStudent) {
             return redirect()->back()->withInput()->withErrors([
@@ -325,7 +327,7 @@ class GuardController extends Controller
             'photo_verified' => 'required|accepted',
         ]);
 
-        $student = Student::findOrFail($validated['student_id']);
+        $student = Student::notArchived()->findOrFail($validated['student_id']);
         $missing = $this->missingStudentPassFields($student);
 
         if (! empty($missing)) {
@@ -337,10 +339,12 @@ class GuardController extends Controller
         $studentName = trim((string) $student->full_name);
         $uid = strtoupper(preg_replace('/\s+/', '', $validated['rfid_tag']));
 
-        $tagAlreadyUsedByStudent = Student::whereRaw(
-            "UPPER(REPLACE(rfid_tag, ' ', '')) = ?",
-            [$uid]
-        )->exists();
+        $tagAlreadyUsedByStudent = Student::query()
+            ->where(function ($query) use ($uid) {
+                $query->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+                    ->orWhereRaw("UPPER(REPLACE(archived_rfid_tag, ' ', '')) = ?", [$uid]);
+            })
+            ->exists();
 
         if ($tagAlreadyUsedByStudent) {
             return redirect()->back()->withInput()->withErrors([
@@ -519,7 +523,7 @@ class GuardController extends Controller
             return response()->json(['students' => []]);
         }
 
-        $query = Student::query();
+        $query = Student::notArchived();
 
         if ($search !== '') {
             $terms = preg_split('/[^\p{L}\p{N}]+/u', $search) ?: [];
@@ -573,7 +577,7 @@ class GuardController extends Controller
             ->paginate(self::VISITORS_PER_PAGE)
             ->withQueryString();
 
-        $selectedStudent = Student::find(session()->getOldInput('student_id'));
+        $selectedStudent = Student::notArchived()->find(session()->getOldInput('student_id'));
 
         return view('guards.visitors', [
             'visitors' => $visitors,
@@ -584,7 +588,7 @@ class GuardController extends Controller
                 ->all(),
             'maxTapDays' => StudentTemporaryPass::MAX_TAP_DAYS,
             'assignedRfidOwners' => $this->assignedRfidOwners(),
-            'sections' => Student::query()
+            'sections' => Student::notArchived()
                 ->whereNotNull('section')
                 ->where('section', '!=', '')
                 ->distinct()
@@ -659,13 +663,29 @@ class GuardController extends Controller
     private function assignedRfidOwners(): array
     {
         $studentOwners = Student::query()
-            ->whereNotNull('rfid_tag')
-            ->where('rfid_tag', '!=', '')
-            ->get(['first_name', 'last_name', 'rfid_tag'])
+            ->where(function ($query) {
+                $query->whereNotNull('rfid_tag')->where('rfid_tag', '!=', '')
+                    ->orWhereNotNull('archived_rfid_tag')->where('archived_rfid_tag', '!=', '');
+            })
+            ->get(['first_name', 'last_name', 'rfid_tag', 'archived_rfid_tag', 'archived_at'])
             ->mapWithKeys(function (Student $student) {
-                $tag = strtoupper(preg_replace('/\s+/', '', $student->rfid_tag));
+                $name = trim($student->first_name.' '.$student->last_name);
 
-                return [$tag => trim($student->first_name.' '.$student->last_name)];
+                if ($student->isArchived()) {
+                    $name .= ' (archived student)';
+                }
+
+                $owners = [];
+
+                foreach ([$student->rfid_tag, $student->archived_rfid_tag] as $tag) {
+                    $normalized = strtoupper(preg_replace('/\s+/', '', (string) $tag));
+
+                    if ($normalized !== '') {
+                        $owners[$normalized] = $name;
+                    }
+                }
+
+                return $owners;
             })
             ->all();
 

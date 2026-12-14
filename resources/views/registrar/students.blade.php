@@ -106,7 +106,7 @@
                 </div>
             @endif
 
-            @if($errors->any())
+            @if($errors->any() && old('form_context') !== 'add')
                 <div class="alert alert-danger d-flex align-items-center gap-2 shadow-sm" role="alert">
                     <i class="bi bi-exclamation-triangle-fill"></i>
                     <span>{{ $errors->first() }}</span>
@@ -136,7 +136,26 @@
             <!-- Filters & Search -->
             <div class="card page-card mb-4">
                 <div class="card-body p-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <div class="btn-group" role="group" aria-label="Semester activator">
+                            @foreach($semesters as $sem)
+                                <a href="{{ route('registrar.students', array_merge(request()->except(['semester', 'page', 'section']), ['semester' => $sem])) }}"
+                                   class="btn {{ $activeSemester === $sem ? 'btn-ieti' : 'btn-outline-secondary' }} fw-semibold">
+                                    {{ $sem }}
+                                    <span class="badge {{ $activeSemester === $sem ? 'text-bg-light text-dark' : 'text-bg-secondary' }} ms-1">
+                                        {{ $semesterCounts[$sem] ?? 0 }}
+                                    </span>
+                                </a>
+                            @endforeach
+                        </div>
+                        <p class="small text-muted mb-0">
+                            Showing <strong>{{ $students->total() }}</strong> {{ $students->total() === 1 ? 'student' : 'students' }}
+                            in <strong>{{ $activeSemester }}</strong>.
+                        </p>
+                    </div>
+
                     <form method="GET" action="{{ route('registrar.students') }}" class="row g-2 align-items-center">
+                        <input type="hidden" name="semester" value="{{ $activeSemester }}">
                         <div class="col-12 col-lg">
                             <div class="input-group">
                                 <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
@@ -214,11 +233,11 @@
                                             <button type="button" onclick="editStudent({{ json_encode($student) }})" class="btn btn-sm btn-outline-primary" title="Edit / RFID">
                                                 <i class="bi bi-pencil-square"></i>
                                             </button>
-                                            <button type="button" class="btn btn-sm btn-outline-danger" title="Delete"
-                                                    data-bs-toggle="modal" data-bs-target="#deleteStudentModal"
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" title="Archive"
+                                                    data-bs-toggle="modal" data-bs-target="#archiveStudentModal"
                                                     data-student-name="{{ $student->first_name }} {{ $student->last_name }}"
-                                                    data-delete-url="{{ route('registrar.students.destroy', $student->id) }}">
-                                                <i class="bi bi-trash"></i>
+                                                    data-archive-url="{{ route('registrar.students.archive', $student->id) }}">
+                                                <i class="bi bi-archive"></i>
                                             </button>
                                         </div>
                                     </td>
@@ -227,7 +246,7 @@
                                 <tr>
                                     <td colspan="6" class="py-5 text-center text-muted">
                                         <i class="bi bi-inbox fs-3 d-block mb-2 text-secondary"></i>
-                                        No student records found.
+                                        No student records found for {{ $activeSemester }}.
                                     </td>
                                 </tr>
                             @endforelse
@@ -242,7 +261,7 @@
                             Showing <strong>{{ $students->firstItem() }}</strong>–<strong>{{ $students->lastItem() }}</strong>
                             of <strong>{{ $students->total() }}</strong> student record{{ $students->total() === 1 ? '' : 's' }}
                         @else
-                            No student records found.
+                            No student records found for {{ $activeSemester }}.
                         @endif
                     </p>
 
@@ -257,24 +276,36 @@
     <div class="modal fade" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
-                <form action="{{ route('registrar.students.store') }}" method="POST" enctype="multipart/form-data" onsubmit="return validateAddForm()">
+                <form id="addStudentForm" action="{{ route('registrar.students.store') }}" method="POST" enctype="multipart/form-data">
                     @csrf
+                    <input type="hidden" name="form_context" value="add">
                     <div class="modal-header">
                         <h5 class="modal-title fw-bold" id="addModalLabel">Add New Student</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
+                        @if (old('form_context') === 'add' && $errors->any())
+                            <div class="alert alert-danger d-flex align-items-start gap-2 py-2" role="alert">
+                                <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+                                <div>
+                                    @foreach ($errors->all() as $error)
+                                        <div class="small">{{ $error }}</div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
+
                         <p class="small text-muted mb-3"><span class="text-danger fw-bold">*</span> Required fields</p>
 
                         <!-- Student Number -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="add_student_number">Student Number (3 Letters + 8 Numbers) <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary" for="add_student_number">Student Number (3 Letters + Numbers) <span class="text-danger">*</span></label>
                             <input
                                 type="text"
                                 name="student_number"
                                 id="add_student_number"
                                 placeholder="{{ $latestStudentNumber ? 'e.g., '.$latestStudentNumber : 'e.g., MAR87654320' }}"
-                                maxlength="11"
+                                value="{{ old('student_number') }}"
                                 inputmode="text"
                                 autocomplete="off"
                                 required
@@ -283,31 +314,35 @@
                             @if ($latestStudentNumber)
                                 <div class="form-text">Most recent student number entered: <span class="font-monospace fw-semibold">{{ $latestStudentNumber }}</span></div>
                             @endif
-                            <div class="text-danger small hidden" id="add_student_error">Must be 3 letters followed by 8 numbers (e.g., {{ $latestStudentNumber ?: 'MAR87654320' }})</div>
+                            <div class="text-danger small hidden" id="add_student_error">Must be 3 letters followed by numbers (e.g., {{ $latestStudentNumber ?: 'MAR87654320' }})</div>
+                            <div class="text-danger small mt-1 d-none" id="add_student_duplicate_error"></div>
+                            @error('student_number')
+                                <div class="text-danger small mt-1" id="add_student_server_error">{{ $message }}</div>
+                            @enderror
                         </div>
 
                         <!-- Name -->
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_first_name">First Name <span class="text-danger">*</span></label>
-                                <input type="text" name="first_name" id="add_first_name" placeholder="First Name" required class="form-control name-letters-input">
+                                <input type="text" name="first_name" id="add_first_name" placeholder="First Name" value="{{ old('first_name') }}" required class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="add_first_error">Letters only (no numbers)</div>
                             </div>
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_middle_name">Middle Name <span class="fw-normal text-muted">(optional)</span></label>
-                                <input type="text" name="middle_name" id="add_middle_name" placeholder="Middle Name" class="form-control name-letters-input">
+                                <input type="text" name="middle_name" id="add_middle_name" placeholder="Middle Name" value="{{ old('middle_name') }}" class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="add_middle_error">Letters only (no numbers)</div>
                             </div>
                         </div>
                         <div class="row g-2 mb-3">
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_last_name">Last Name <span class="text-danger">*</span></label>
-                                <input type="text" name="last_name" id="add_last_name" placeholder="Last Name" required class="form-control name-letters-input">
+                                <input type="text" name="last_name" id="add_last_name" placeholder="Last Name" value="{{ old('last_name') }}" required class="form-control name-letters-input">
                                 <div class="text-danger small hidden" id="add_last_error">Letters only (no numbers)</div>
                             </div>
                             <div class="col-6">
                                 <label class="form-label small fw-semibold text-secondary" for="add_suffix">Suffix <span class="fw-normal text-muted">(optional)</span></label>
-                                <input type="text" name="suffix" id="add_suffix" placeholder="e.g., Jr., III" maxlength="20" class="form-control">
+                                <input type="text" name="suffix" id="add_suffix" placeholder="e.g., Jr., III" value="{{ old('suffix') }}" maxlength="20" class="form-control">
                             </div>
                         </div>
 
@@ -316,8 +351,21 @@
                             <label class="form-label small fw-semibold text-secondary" for="add_course">Course <span class="text-danger">*</span></label>
                             <select name="course" id="add_course" required class="form-select">
                                 <option value="">-- Select Course --</option>
-                                <option value="BSIT">BSIT (Bachelor of Science in Information Technology)</option>
+                                @foreach(($courses ?? ['BSIT' => 'BSIT (Bachelor of Science in Information Technology)']) as $courseCode => $courseLabel)
+                                    <option value="{{ $courseCode }}" @selected(old('course') === $courseCode)>{{ $courseLabel }}</option>
+                                @endforeach
                             </select>
+                            <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="add_course_toggle">
+                                <i class="bi bi-plus-circle me-1"></i> Add course
+                            </button>
+                            <div class="d-none mt-1" id="add_course_wrap">
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="add_course_input" class="form-control" placeholder="e.g., BSBA" maxlength="50" autocomplete="off">
+                                    <button type="button" class="btn btn-ieti" id="add_course_save">Save</button>
+                                </div>
+                                <div class="small text-muted mt-1">Adds a new course to the dropdown.</div>
+                                <div class="small text-danger mt-1 d-none" id="add_course_error"></div>
+                            </div>
                         </div>
 
                         <!-- Year Level, Semester & Section -->
@@ -326,10 +374,10 @@
                                 <label class="form-label small fw-semibold text-secondary" for="add_year_level">Year Level <span class="text-danger">*</span></label>
                                 <select name="year_level" id="add_year_level" required class="form-select">
                                     <option value="">-- Select Year --</option>
-                                    <option value="1">1st Year</option>
-                                    <option value="2">2nd Year</option>
-                                    <option value="3">3rd Year</option>
-                                    <option value="4">4th Year</option>
+                                    <option value="1" @selected((string) old('year_level') === '1')>1st Year</option>
+                                    <option value="2" @selected((string) old('year_level') === '2')>2nd Year</option>
+                                    <option value="3" @selected((string) old('year_level') === '3')>3rd Year</option>
+                                    <option value="4" @selected((string) old('year_level') === '4')>4th Year</option>
                                 </select>
                             </div>
                             <div class="col-6">
@@ -337,7 +385,7 @@
                                 <select name="semester" id="add_semester" required class="form-select" disabled>
                                     <option value="">-- Select Year First --</option>
                                     @foreach(($semesters ?? ['1st Semester','2nd Semester']) as $sem)
-                                        <option value="{{ $sem }}">{{ $sem }}</option>
+                                        <option value="{{ $sem }}" @selected(old('semester') === $sem)>{{ $sem }}</option>
                                     @endforeach
                                 </select>
                             </div>
@@ -363,7 +411,7 @@
                         <!-- Phone Number -->
                         <div class="mb-3">
                             <label class="form-label small fw-semibold text-secondary" for="add_phone_number">Phone Number <span class="text-danger">*</span></label>
-                            <input type="tel" name="phone_number" id="add_phone_number" placeholder="e.g., 09171234567" required class="form-control" autocomplete="off">
+                            <input type="tel" name="phone_number" id="add_phone_number" placeholder="e.g., 09171234567" value="{{ old('phone_number') }}" required class="form-control" autocomplete="off">
                             <div class="text-danger small hidden" id="add_phone_error">Enter a valid PH mobile number (e.g., 09171234567 or +639171234567)</div>
                             <div class="form-text">Receives an SMS confirmation when the student enters the school premises.</div>
                         </div>
@@ -372,12 +420,15 @@
                         <div class="rfid-picker" id="add_rfid_picker">
                             <label class="form-label small fw-semibold text-secondary" for="add_rfid_tag">RFID Tag <span class="text-danger">*</span></label>
                             <div class="input-group">
-                                <input type="text" name="rfid_tag" id="add_rfid_tag" placeholder="Scan an RFID tag to assign it" class="form-control" autocomplete="off" readonly>
+                                <input type="text" name="rfid_tag" id="add_rfid_tag" placeholder="Scan an RFID tag to assign it" value="{{ old('rfid_tag') }}" class="form-control" autocomplete="off" readonly>
                                 <button type="button" class="btn btn-outline-secondary" id="add_rfid_toggle" aria-label="Show RFID scan options">
                                     <i class="bi bi-chevron-down"></i>
                                 </button>
                             </div>
                             <div class="text-danger small mt-1 d-none" id="add_rfid_required_error">Scan an RFID tag to assign it.</div>
+                            @error('rfid_tag')
+                                <div class="text-danger small mt-1">{{ $message }}</div>
+                            @enderror
                             <div class="rfid-dropdown d-none" id="add_rfid_dropdown">
                                 <div class="p-2">
                                     <button type="button" class="btn btn-ieti btn-sm w-100 fw-semibold" id="scan_rfid_btn">
@@ -396,6 +447,9 @@
                             <input type="file" name="photo" id="add_photo" accept="image/jpeg,image/png,image/webp" required class="form-control">
                             <div class="form-text">Required. Clear photo of the student's face (JPG, PNG, or WebP, max 2 MB).</div>
                             <div class="text-danger small mt-1 d-none" id="add_photo_error">A student photo is required.</div>
+                            @error('photo')
+                                <div class="text-danger small mt-1">{{ $message }}</div>
+                            @enderror
                             <img id="add_photo_preview" src="" alt="Student photo preview" class="mt-2 rounded border d-none" style="width:80px;height:80px;object-fit:cover;">
                         </div>
                     </div>
@@ -422,9 +476,9 @@
                     <div class="modal-body">
                         <!-- Student Number -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="edit_student_number">Student Number (3 Letters + 8 Numbers)</label>
-                            <input type="text" id="edit_student_number" name="student_number" maxlength="11" inputmode="text" autocomplete="off" required class="form-control text-uppercase student-number-input">
-                            <div class="text-danger small hidden" id="edit_student_error">Must be 3 letters followed by 8 numbers (e.g., MAR87654320)</div>
+                            <label class="form-label small fw-semibold text-secondary" for="edit_student_number">Student Number (3 Letters + Numbers)</label>
+                            <input type="text" id="edit_student_number" name="student_number" inputmode="text" autocomplete="off" required class="form-control text-uppercase student-number-input">
+                            <div class="text-danger small hidden" id="edit_student_error">Must be 3 letters followed by numbers (e.g., MAR87654320)</div>
                         </div>
 
                         <!-- Name -->
@@ -457,7 +511,9 @@
                             <label class="form-label small fw-semibold text-secondary" for="edit_course">Course</label>
                             <select id="edit_course" name="course" required class="form-select">
                                 <option value="">-- Select Course --</option>
-                                <option value="BSIT">BSIT (Bachelor of Science in Information Technology)</option>
+                                @foreach(($courses ?? ['BSIT' => 'BSIT (Bachelor of Science in Information Technology)']) as $courseCode => $courseLabel)
+                                    <option value="{{ $courseCode }}">{{ $courseLabel }}</option>
+                                @endforeach
                             </select>
                         </div>
 
@@ -561,11 +617,11 @@
                     </div>
                     <div class="modal-body">
                         <p class="mb-2">
-                            This will affect <strong>{{ $totalStudents }}</strong> student record{{ $totalStudents === 1 ? '' : 's' }}:
+                            This will affect <strong>{{ $totalStudents }}</strong> active student record{{ $totalStudents === 1 ? '' : 's' }}:
                         </p>
                         <ul class="small text-secondary mb-0">
-                            <li>Every student will be marked <strong>Unenrolled</strong>.</li>
-                            <li>All <strong>{{ count($assignedRfidOwners) }}</strong> assigned RFID tags will be cleared.</li>
+                            <li>Every active student will be marked <strong>Unenrolled</strong>.</li>
+                            <li>All <strong>{{ count($assignedRfidOwners) }}</strong> active RFID tags will be cleared.</li>
                         </ul>
                         <p class="text-danger small fw-semibold mt-3 mb-0">This action cannot be undone.</p>
                     </div>
@@ -578,30 +634,30 @@
         </div>
     </div>
 
-    <!-- Delete Student Confirmation Modal -->
-    <div class="modal fade" id="deleteStudentModal" tabindex="-1" aria-labelledby="deleteStudentModalLabel" aria-hidden="true">
+    <!-- Archive Student Confirmation Modal -->
+    <div class="modal fade" id="archiveStudentModal" tabindex="-1" aria-labelledby="archiveStudentModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
-                <form id="deleteStudentForm" method="POST">
+                <form id="archiveStudentForm" method="POST">
                     @csrf
-                    @method('DELETE')
                     <div class="modal-header">
-                        <h5 class="modal-title fw-bold text-danger" id="deleteStudentModalLabel">
-                            <i class="bi bi-trash-fill me-2"></i> Delete student record
+                        <h5 class="modal-title fw-bold text-warning-emphasis" id="archiveStudentModalLabel">
+                            <i class="bi bi-archive-fill me-2"></i> Archive student record
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
                         <p class="mb-2">
-                            Permanently delete <strong id="deleteStudentName">this student</strong>?
+                            Archive <strong id="archiveStudentName">this student</strong>?
                         </p>
-                        <p class="text-danger small fw-semibold mb-0">
-                            The record will be removed from the system and cannot be recovered.
+                        <p class="text-secondary small mb-0">
+                            The record will be removed from the active student list and moved to the
+                            <strong>Archived</strong> tab of the registrar dashboard. Their RFID tag remains assigned to them.
                         </p>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-danger fw-semibold">Yes, delete student</button>
+                        <button type="submit" class="btn btn-warning fw-semibold">Yes, archive student</button>
                     </div>
                 </form>
             </div>
@@ -611,20 +667,22 @@
     {{-- Bootstrap JS (modals) --}}
     <script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
 
+    @include('partials.rfid-duplicate-modal')
+
     <!-- Modal Logic & Validation -->
     <script>
         function openModal(id) {
             bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show();
         }
 
-        document.getElementById('deleteStudentModal')?.addEventListener('show.bs.modal', function (event) {
+        document.getElementById('archiveStudentModal')?.addEventListener('show.bs.modal', function (event) {
             const button = event.relatedTarget;
             if (!button) {
                 return;
             }
 
-            document.getElementById('deleteStudentName').textContent = button.dataset.studentName || 'this student';
-            document.getElementById('deleteStudentForm').action = button.dataset.deleteUrl;
+            document.getElementById('archiveStudentName').textContent = button.dataset.studentName || 'this student';
+            document.getElementById('archiveStudentForm').action = button.dataset.archiveUrl;
         });
 
         function closeModal(id) {
@@ -635,6 +693,11 @@
         const rfidScanModeCancelUrl = '{{ route('registrar.rfid.scan-mode.cancel') }}';
         const rfidScanLatestUrl = '{{ route('registrar.rfid.scan-latest') }}';
         const csrfToken = document.querySelector('#addModal input[name="_token"]').value;
+        const studentNumberCheckUrl = @json(route('registrar.students.check-number'));
+        const addStudentForm = document.getElementById('addStudentForm');
+        const addStudentDuplicateError = document.getElementById('add_student_duplicate_error');
+        let addFormSubmitting = false;
+        let addFormChecking = false;
 
         const assignedRfidOwners = @json($assignedRfidOwners ?? []);
         let activeRfidPicker = null;
@@ -805,7 +868,7 @@
                         picker.scanInput.classList.add('d-none');
                         picker.scanHint.classList.add('d-none');
                         picker.showWarning(tag + ' is already assigned to ' + assignedOwner + '.');
-                        window.alert('This rfid is already registered');
+                        showRfidDuplicateModal(tag + ' is already assigned to ' + assignedOwner + '. Please scan a different RFID tag.');
 
                         return false;
                     }
@@ -933,13 +996,12 @@
         });
 
         const SECTIONS_BY_YEAR_SEMESTER = @json($sectionsByYearSemester ?? []);
+        const ACTIVE_SEMESTER = @json($activeSemester);
 
-        function allSections() {
+        function allSectionsForSemester(semester) {
             const out = [];
             Object.values(SECTIONS_BY_YEAR_SEMESTER || {}).forEach(function (bySem) {
-                Object.values(bySem || {}).forEach(function (list) {
-                    (list || []).forEach(function (s) { out.push(s); });
-                });
+                ((bySem || {})[semester] || []).forEach(function (s) { out.push(s); });
             });
             return Array.from(new Set(out));
         }
@@ -994,9 +1056,9 @@
             let sections = [];
             if (year && year !== 'All Years') {
                 const bySem = SECTIONS_BY_YEAR_SEMESTER[year] || SECTIONS_BY_YEAR_SEMESTER[String(Number(year))] || {};
-                sections = Array.from(new Set(Object.values(bySem).flat()));
+                sections = bySem[ACTIVE_SEMESTER] || [];
             } else {
-                sections = allSections();
+                sections = allSectionsForSemester(ACTIVE_SEMESTER);
             }
 
             filterSection.innerHTML = '';
@@ -1028,6 +1090,116 @@
         const editSection = document.getElementById('edit_section');
         const filterYear = document.getElementById('filter_year');
         const addSectionStoreUrl = @json(route('registrar.sections.store'));
+
+        const addCourse = document.getElementById('add_course');
+        const addCourseWrap = document.getElementById('add_course_wrap');
+        const addCourseToggle = document.getElementById('add_course_toggle');
+        const addCourseInput = document.getElementById('add_course_input');
+        const addCourseSave = document.getElementById('add_course_save');
+        const addCourseError = document.getElementById('add_course_error');
+        const addCourseStoreUrl = @json(route('registrar.courses.store'));
+
+        function showCourseError(message) {
+            if (!addCourseError) return;
+            addCourseError.textContent = message;
+            addCourseError.classList.toggle('d-none', !message);
+        }
+
+        function addCourseOption(course, label) {
+            if (!addCourse) return;
+
+            let option = Array.from(addCourse.options).find(function (item) {
+                return item.value === course;
+            });
+
+            if (!option) {
+                option = document.createElement('option');
+                option.value = course;
+                addCourse.appendChild(option);
+            }
+
+            option.textContent = label || course;
+
+            // Keep the edit dropdown in sync without reloading the page.
+            const editCourse = document.getElementById('edit_course');
+            if (editCourse && !Array.from(editCourse.options).some(function (item) {
+                return item.value === course;
+            })) {
+                const editOption = document.createElement('option');
+                editOption.value = course;
+                editOption.textContent = label || course;
+                editCourse.appendChild(editOption);
+            }
+        }
+
+        async function saveCourse() {
+            const course = (addCourseInput?.value || '').trim().toUpperCase();
+            showCourseError('');
+
+            if (!course) {
+                showCourseError('Course is required.');
+                return;
+            }
+
+            if (!/^[A-Z0-9 .&()\/-]+$/.test(course)) {
+                showCourseError('Course may contain letters, numbers, spaces, and basic punctuation only.');
+                return;
+            }
+
+            if (addCourseSave) addCourseSave.disabled = true;
+
+            try {
+                const response = await fetch(addCourseStoreUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken
+                    },
+                    body: JSON.stringify({ course: course })
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    const message = data?.message || (data?.errors?.course?.[0]) || 'Could not add course.';
+                    showCourseError(message);
+                    return;
+                }
+
+                addCourseOption(data.course, data.courses?.[data.course]);
+                addCourse.value = data.course;
+                addCourseInput.value = '';
+                addCourseWrap?.classList.add('d-none');
+            } catch (e) {
+                showCourseError('Could not add course. Please try again.');
+            } finally {
+                if (addCourseSave) addCourseSave.disabled = false;
+            }
+        }
+
+        addCourseToggle?.addEventListener('click', function () {
+            addCourseWrap?.classList.toggle('d-none');
+            showCourseError('');
+
+            if (addCourseWrap && !addCourseWrap.classList.contains('d-none')) {
+                addCourseInput.value = '';
+                addCourseInput?.focus();
+            }
+        });
+
+        addCourseInput?.addEventListener('input', function () {
+            this.value = this.value.toUpperCase().replace(/[^A-Z0-9 .&()\/-]/g, '');
+        });
+
+        addCourseInput?.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                saveCourse();
+            }
+        });
+
+        addCourseSave?.addEventListener('click', saveCourse);
 
         function syncSemesterState(yearSelect, semesterSelect, sectionSelect) {
             const hasYear = !!yearSelect.value;
@@ -1194,6 +1366,10 @@
             errorId: 'add_section_error'
         });
 
+        @if (old('form_context') === 'add')
+            populateSectionOptions(addYearLevel, addSemester, addSection, @json(old('section')));
+        @endif
+
         const editSectionAdder = setupSectionAdder({
             yearId: 'edit_year_level',
             semesterId: 'edit_semester',
@@ -1241,7 +1417,7 @@
             openModal('editModal');
         }
 
-        // Live input mask: only allow 3 letters followed by 8 numbers.
+        // Live input mask: only allow 3 letters followed by numbers.
         function enforceStudentNumberFormat(input) {
             const raw = input.value.toUpperCase();
             let letters = '';
@@ -1250,8 +1426,8 @@
             for (const ch of raw) {
                 if (letters.length < 3) {
                     if (/[A-Z]/.test(ch)) letters += ch;
-                } else if (digits.length < 8) {
-                    if (/[0-9]/.test(ch)) digits += ch;
+                } else if (/[0-9]/.test(ch)) {
+                    digits += ch;
                 }
             }
 
@@ -1345,8 +1521,8 @@
             const firstName = document.getElementById('add_first_name').value;
             const lastName = document.getElementById('add_last_name').value;
 
-            // Validate Student Number (3 letters + 8 numbers format)
-            const studentRegex = /^[A-Z]{3}\d{8}$/;
+            // Validate Student Number (3 letters followed by numbers)
+            const studentRegex = /^[A-Z]{3}\d+$/;
             if (!studentRegex.test(studentNum)) {
                 document.getElementById('add_student_error').classList.remove('hidden');
                 valid = false;
@@ -1404,6 +1580,94 @@
             return valid;
         }
 
+        function showAddStudentDuplicateError(message) {
+            if (!addStudentDuplicateError) {
+                return;
+            }
+
+            addStudentDuplicateError.textContent = message || '';
+            addStudentDuplicateError.classList.toggle('d-none', !message);
+        }
+
+        async function handleAddStudentSubmit(event) {
+            event.preventDefault();
+
+            if (addFormSubmitting || !addStudentForm) {
+                return;
+            }
+
+            if (addFormChecking) {
+                return;
+            }
+
+            if (!addStudentForm.reportValidity()) {
+                return;
+            }
+
+            if (!validateAddForm()) {
+                return;
+            }
+
+            addFormChecking = true;
+
+            const studentNumberInput = document.getElementById('add_student_number');
+            const studentNumber = studentNumberInput.value.trim().toUpperCase();
+            const submitButton = addStudentForm.querySelector('button[type="submit"]');
+
+            showAddStudentDuplicateError('');
+
+            if (submitButton) {
+                submitButton.disabled = true;
+            }
+
+            try {
+                const response = await fetch(
+                    studentNumberCheckUrl + '?student_number=' + encodeURIComponent(studentNumber),
+                    {
+                        headers: { 'Accept': 'application/json' },
+                        cache: 'no-store'
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error('check failed');
+                }
+
+                const data = await response.json();
+
+                if (data.exists) {
+                    showAddStudentDuplicateError(data.message || 'This student number already exists in the system.');
+                    studentNumberInput.focus();
+
+                    return;
+                }
+
+                if (studentNumberInput.value.trim().toUpperCase() !== studentNumber) {
+                    showAddStudentDuplicateError('');
+
+                    return;
+                }
+
+                addFormSubmitting = true;
+                addStudentForm.submit();
+            } catch (e) {
+                showAddStudentDuplicateError('Could not verify the student number right now. Please try again.');
+            } finally {
+                addFormChecking = false;
+
+                if (!addFormSubmitting && submitButton) {
+                    submitButton.disabled = false;
+                }
+            }
+        }
+
+        addStudentForm?.addEventListener('submit', handleAddStudentSubmit);
+
+        document.getElementById('add_student_number')?.addEventListener('input', function () {
+            showAddStudentDuplicateError('');
+            document.getElementById('add_student_server_error')?.remove();
+        });
+
         // Validation for Edit Form
         function validateEditForm() {
             let valid = true;
@@ -1414,8 +1678,8 @@
             const firstName = document.getElementById('edit_first_name').value;
             const lastName = document.getElementById('edit_last_name').value;
 
-            // Validate Student Number (3 letters + 8 numbers format)
-            const studentRegex = /^[A-Z]{3}\d{8}$/;
+            // Validate Student Number (3 letters followed by numbers)
+            const studentRegex = /^[A-Z]{3}\d+$/;
             if (!studentRegex.test(studentNum)) {
                 document.getElementById('edit_student_error').classList.remove('hidden');
                 valid = false;
@@ -1452,8 +1716,13 @@
 
             return valid;
         }
+
+        @if (old('form_context') === 'add' && $errors->any())
+            openModal('addModal');
+        @endif
     </script>
 
+    @include('partials.auto-refresh')
     @include('partials.idle-logout')
 
 </body>

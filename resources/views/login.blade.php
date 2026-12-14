@@ -167,9 +167,6 @@
             <p id="lockoutModalAccount" class="auth-lockout-modal__account" hidden></p>
             <p id="lockoutModalMessage" class="auth-lockout-modal__message"></p>
             <p id="lockoutModalTimer" class="auth-lockout-modal__timer" hidden></p>
-            <button type="button" class="auth-button auth-lockout-modal__btn" id="lockoutSwitchAccount">
-                Sign in with another account
-            </button>
         </div>
     </div>
 
@@ -183,7 +180,6 @@
         const lockoutModalMessage = document.getElementById('lockoutModalMessage');
         const lockoutModalTimer = document.getElementById('lockoutModalTimer');
         const lockoutModalAccount = document.getElementById('lockoutModalAccount');
-        const lockoutSwitchAccount = document.getElementById('lockoutSwitchAccount');
         const lockoutModalTitle = document.getElementById('lockoutModalTitle');
 
         let lockoutTimerId = null;
@@ -220,12 +216,6 @@
                 clearInterval(lockoutTimerId);
                 lockoutTimerId = null;
             }
-        }
-
-        function prepareOtherAccountLogin() {
-            hideLockoutModal();
-            clearLoginForm(false);
-            emailInput?.focus();
         }
 
         function showTimedLockout(untilTs, message, email) {
@@ -270,8 +260,6 @@
                 lockoutModalAccount.hidden = true;
             }
         }
-
-        lockoutSwitchAccount?.addEventListener('click', prepareOtherAccountLogin);
 
         function clearLoginForm(preserveEmail) {
             document.querySelectorAll('form.auth-form input[name="password"], form.auth-form input[name="captcha"]')

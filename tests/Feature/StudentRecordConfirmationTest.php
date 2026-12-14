@@ -19,6 +19,7 @@ class StudentRecordConfirmationTest extends TestCase
             'last_name' => 'Santos',
             'course' => 'BSIT',
             'year_level' => 1,
+            'semester' => '1st Semester',
             'section' => 'S1B1',
             'status' => 'Enrolled',
         ]);
@@ -34,11 +35,14 @@ class StudentRecordConfirmationTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id="endSemesterModal"', false)
-            ->assertSee('id="deleteStudentModal"', false)
+            ->assertSee('id="archiveStudentModal"', false)
+            ->assertSee('id="rfidDuplicateModal"', false)
+            ->assertSee('window.__sevsAutoRefresh', false)
+            ->assertDontSee("window.alert('This rfid is already registered')", false)
             ->assertSee('Yes, end semester')
-            ->assertSee('Yes, delete student')
+            ->assertSee('Yes, archive student')
             ->assertSee('data-student-name="Ashley Santos"', false)
-            ->assertSee('data-delete-url="'.route('registrar.students.destroy', $student->id).'"', false)
+            ->assertSee('data-archive-url="'.route('registrar.students.archive', $student->id).'"', false)
             ->assertSee('action="'.route('registrar.students.unenrollAll').'"', false)
             ->assertDontSee('onsubmit="return confirm(', false);
     }

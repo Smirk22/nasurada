@@ -31,6 +31,7 @@ class PaginationTest extends TestCase
             'last_name' => $lastName,
             'course' => 'BSIT',
             'year_level' => 1,
+            'semester' => '1st Semester',
             'section' => $section,
             'status' => 'Enrolled',
         ]);

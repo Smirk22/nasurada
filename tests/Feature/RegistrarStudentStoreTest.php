@@ -15,12 +15,14 @@ class RegistrarStudentStoreTest extends TestCase
 
     private function registrar(): User
     {
-        return User::create([
-            'username' => 'registrar-store',
-            'email' => 'registrar-store@example.com',
-            'password' => bcrypt('password'),
-            'role' => 'Registrar',
-        ]);
+        return User::firstOrCreate(
+            ['email' => 'registrar-store@example.com'],
+            [
+                'username' => 'registrar-store',
+                'password' => bcrypt('password'),
+                'role' => 'Registrar',
+            ]
+        );
     }
 
     /**
@@ -88,6 +90,202 @@ class RegistrarStudentStoreTest extends TestCase
         $this->assertSame('REGISTRAR-TEST-TAG', $student->rfid_tag);
         $this->assertStringStartsWith('student-photos/', $student->photo);
         Storage::disk('public')->assertExists($student->photo);
+    }
+
+    public function test_duplicate_student_number_check_endpoint_reports_existing_numbers(): void
+    {
+        Student::create([
+            'student_number' => 'TST12345678',
+            'first_name' => 'Existing',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'status' => 'Enrolled',
+        ]);
+
+        $this->actingAs($this->registrar())
+            ->getJson(route('registrar.students.check-number', ['student_number' => 'tst12345678']))
+            ->assertOk()
+            ->assertJson([
+                'exists' => true,
+                'message' => 'This student number already exists in the system.',
+            ]);
+
+        $this->actingAs($this->registrar())
+            ->getJson(route('registrar.students.check-number', ['student_number' => 'TST87654321']))
+            ->assertOk()
+            ->assertJson([
+                'exists' => false,
+                'message' => null,
+            ]);
+    }
+
+    public function test_duplicate_photo_is_rejected(): void
+    {
+        Storage::fake('public');
+        $registrar = $this->registrar();
+
+        $this->actingAs($registrar)
+            ->post('/registrar/students', $this->payload([
+                'photo' => $this->fakePng(),
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($registrar)
+            ->from('/registrar/students')
+            ->post('/registrar/students', $this->payload([
+                'student_number' => 'TST87654321',
+                'rfid_tag' => 'SECOND-PHOTO-TAG',
+                'photo' => $this->fakePng(),
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasErrors([
+                'photo' => 'This photo is already used by another student record.',
+            ]);
+
+        $this->assertSame(1, Student::count());
+    }
+
+    public function test_duplicate_student_number_shows_an_error_in_the_add_student_modal(): void
+    {
+        Storage::fake('public');
+        $registrar = $this->registrar();
+
+        Student::create([
+            'student_number' => 'TST12345678',
+            'first_name' => 'Existing',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'status' => 'Enrolled',
+        ]);
+
+        $payload = $this->payload([
+            'form_context' => 'add',
+            'rfid_tag' => 'NEW-DUPLICATE-TAG',
+            'photo' => $this->fakePng(),
+        ]);
+
+        $this->actingAs($registrar)
+            ->from('/registrar/students')
+            ->post('/registrar/students', $payload)
+            ->assertRedirect()
+            ->assertSessionHasErrors([
+                'student_number' => 'This student number already exists in the system.',
+            ]);
+
+        $this->actingAs($registrar)
+            ->from('/registrar/students')
+            ->followingRedirects()
+            ->post('/registrar/students', $payload)
+            ->assertOk()
+            ->assertSee('This student number already exists in the system.')
+            ->assertSee('Add New Student')
+            ->assertSee("openModal('addModal')", false);
+    }
+
+    public function test_registrar_can_add_a_course_and_register_a_student_in_it(): void
+    {
+        Storage::fake('public');
+        $registrar = $this->registrar();
+
+        $this->actingAs($registrar)
+            ->postJson('/registrar/courses', ['course' => 'BSBA'])
+            ->assertOk()
+            ->assertJsonPath('course', 'BSBA')
+            ->assertJsonPath('courses.BSBA', 'BSBA');
+
+        $this->actingAs($registrar)
+            ->get('/registrar/students')
+            ->assertOk()
+            ->assertSee('Add course')
+            ->assertSee('BSBA');
+
+        $this->actingAs($registrar)
+            ->post('/registrar/students', $this->payload([
+                'course' => 'BSBA',
+                'photo' => $this->fakePng(),
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('students', [
+            'student_number' => 'TST12345678',
+            'course' => 'BSBA',
+        ]);
+    }
+
+    public function test_student_number_is_not_limited_to_eight_digits(): void
+    {
+        Storage::fake('public');
+
+        $this->actingAs($this->registrar())
+            ->post('/registrar/students', $this->payload([
+                'student_number' => 'TST1234567890',
+                'photo' => $this->fakePng(),
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('students', [
+            'student_number' => 'TST1234567890',
+        ]);
+    }
+
+    public function test_adding_a_duplicate_section_returns_an_error(): void
+    {
+        $this->actingAs($this->registrar())
+            ->postJson('/registrar/sections', [
+                'year_level' => 1,
+                'semester' => '1st Semester',
+                'section' => 'S1A1',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'section' => 'Section S1A1 already exists for Year 1 (1st Semester).',
+            ]);
+    }
+
+    public function test_student_records_can_be_filtered_by_the_semester_activator(): void
+    {
+        Student::create([
+            'student_number' => 'TST11111111',
+            'first_name' => 'First Semester',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'status' => 'Enrolled',
+        ]);
+
+        Student::create([
+            'student_number' => 'TST22222222',
+            'first_name' => 'Second Semester',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '2nd Semester',
+            'section' => 'S2A2',
+            'status' => 'Enrolled',
+        ]);
+
+        $this->actingAs($this->registrar())
+            ->get(route('registrar.students', ['semester' => '1st Semester']))
+            ->assertOk()
+            ->assertSee('First Semester Student')
+            ->assertDontSee('Second Semester Student');
+
+        $this->actingAs($this->registrar())
+            ->get(route('registrar.students', ['semester' => '2nd Semester']))
+            ->assertOk()
+            ->assertSee('Second Semester Student')
+            ->assertDontSee('First Semester Student');
     }
 
     public function test_student_section_options_follow_the_bsit_year_and_semester_chart(): void

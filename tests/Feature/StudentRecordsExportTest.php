@@ -29,6 +29,7 @@ class StudentRecordsExportTest extends TestCase
             'last_name' => 'Cruz',
             'course' => 'BSIT',
             'year_level' => 1,
+            'semester' => '1st Semester',
             'section' => 'S1A1',
             'phone_number' => '09171234567',
             'rfid_tag' => 'ABC123',
@@ -41,6 +42,7 @@ class StudentRecordsExportTest extends TestCase
             'last_name' => 'Santos',
             'course' => 'BSIT',
             'year_level' => 2,
+            'semester' => '2nd Semester',
             'section' => 'S3B1',
             'status' => 'Enrolled',
         ]);
@@ -58,7 +60,10 @@ class StudentRecordsExportTest extends TestCase
             ->assertSee(route('rdashboard').'#export-records', false)
             ->assertDontSee('role="tablist"', false)
             ->assertDontSee('Manage Records')
-            ->assertSee('Filter by section')
+            ->assertSee('Year Level')
+            ->assertSee('id="export_search"', false)
+            ->assertSee('id="export_year"', false)
+            ->assertSee('id="export_semester"', false)
             ->assertSee('id="export_section"', false)
             ->assertSee('value="S1A1"', false)
             ->assertSee('value="S3B1"', false)
@@ -175,6 +180,23 @@ class StudentRecordsExportTest extends TestCase
 
         $this->assertStringContainsString('MAR87654321', $content);
         $this->assertStringNotContainsString('ENG12345678', $content);
+    }
+
+    public function test_export_honors_year_semester_section_and_name_filters(): void
+    {
+        $this->createStudents();
+
+        $content = $this->actingAs($this->registrar())
+            ->get(route('registrar.students.export', [
+                'search' => 'Maria',
+                'year' => 2,
+                'semester' => '2nd Semester',
+                'section' => 'S3B1',
+            ]))
+            ->streamedContent();
+
+        $this->assertStringContainsString('ENG12345678', $content);
+        $this->assertStringNotContainsString('MAR87654321', $content);
     }
 
     public function test_security_cannot_export_student_records(): void

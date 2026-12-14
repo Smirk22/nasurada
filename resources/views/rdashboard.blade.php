@@ -148,6 +148,14 @@
                             Not Timed Out
                             <span class="inline-flex items-center justify-center rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">{{ $notTimedOutToday->count() }}</span>
                         </button>
+                        <button type="button" data-registrar-tab-link="archived"
+                           class="registrar-tab-link inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"></path>
+                            </svg>
+                            Archived
+                            <span class="inline-flex items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">{{ $archivedCount }}</span>
+                        </button>
                         <a href="{{ route('registrar.students') }}"
                            class="inline-flex items-center gap-2 rounded-lg bg-ieti-green px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800 transition">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -470,6 +478,96 @@
                     </div>
                 </section>
 
+                <section id="registrar-tab-archived" class="hidden space-y-6">
+                    <div class="page-card p-6">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-900">Archived Students</h2>
+                                <p class="text-xs text-slate-500 mt-0.5">Students removed from the active records but kept for history.</p>
+                            </div>
+                            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
+                                {{ $archivedStudents->total() }} archived
+                            </span>
+                        </div>
+
+                        <div class="mt-5 overflow-x-auto">
+                            <table class="min-w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-slate-200 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                        <th class="py-3 pr-4">Student No.</th>
+                                        <th class="py-3 pr-4">Name</th>
+                                        <th class="py-3 pr-4">Course / Year / Section</th>
+                                        <th class="py-3 pr-4">Archived RFID</th>
+                                        <th class="py-3 pr-4">Archived At</th>
+                                        <th class="py-3">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    @forelse($archivedStudents as $student)
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="py-3 pr-4 font-medium text-slate-800">{{ $student->student_number }}</td>
+                                            <td class="py-3 pr-4">
+                                                <div class="flex items-center gap-2">
+                                                    @if($student->photo)
+                                                        <img src="{{ asset('storage/' . ltrim($student->photo, '/')) }}" alt="{{ $student->full_name }}" class="h-8 w-8 rounded-full object-cover">
+                                                    @else
+                                                        <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">
+                                                            {{ strtoupper(substr($student->first_name, 0, 1)) }}{{ strtoupper(substr($student->last_name, 0, 1)) }}
+                                                        </span>
+                                                    @endif
+                                                    <span class="font-medium text-slate-800">{{ $student->full_name }}</span>
+                                                </div>
+                                            </td>
+                                            <td class="py-3 pr-4 text-slate-600">
+                                                {{ $student->course }} &middot; Year {{ $student->year_level }} &middot; {{ $student->section }}
+                                            </td>
+                                            <td class="py-3 pr-4">
+                                                @if($student->rfid_tag || $student->archived_rfid_tag)
+                                                    <span class="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-600">{{ $student->rfid_tag ?: $student->archived_rfid_tag }}</span>
+                                                @else
+                                                    <span class="text-slate-400">—</span>
+                                                @endif
+                                            </td>
+                                            <td class="py-3 pr-4 text-slate-600">
+                                                {{ $student->archived_at?->timezone(config('app.timezone'))->format('M j, Y g:i A') ?? '—' }}
+                                            </td>
+                                            <td class="py-3">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <a href="{{ route('entry-logs.index', ['student_number' => $student->student_number]) }}"
+                                                       class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">
+                                                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                                                        </svg>
+                                                        View Logs
+                                                    </a>
+                                                    <form action="{{ route('registrar.students.restore', $student) }}" method="POST" class="inline">
+                                                        @csrf
+                                                        @method('PATCH')
+                                                        <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition">
+                                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path>
+                                                            </svg>
+                                                            Restore
+                                                        </button>
+                                                    </form>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="6" class="py-8 text-center text-sm text-slate-400">No archived students yet.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mt-4 flex justify-center">
+                            {{ $archivedStudents->onEachSide(1)->links('pagination::tailwind') }}
+                        </div>
+                    </div>
+                </section>
+
                 <section id="registrar-tab-export" class="hidden space-y-6">
                     <div class="page-card p-6">
                         <div class="flex flex-wrap items-start justify-between gap-3">
@@ -483,18 +581,50 @@
                         </div>
 
                         <div class="mt-6 rounded-xl border border-slate-200 bg-white p-4">
-                            <label for="export_section" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
-                                Filter by section
-                            </label>
-                            <div class="mt-2 flex flex-wrap items-center gap-3">
-                                <select id="export_section" name="section" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
-                                    <option value="All Sections">All Sections</option>
-                                    @foreach($sections as $section)
-                                        <option value="{{ $section }}">{{ $section }}</option>
-                                    @endforeach
-                                </select>
-                                <p id="export_scope_note" class="text-xs text-slate-500">Exports the full student list.</p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                                <div>
+                                    <label for="export_search" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
+                                        Name
+                                    </label>
+                                    <input type="text" id="export_search" placeholder="Search name or student #"
+                                           class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
+                                </div>
+                                <div>
+                                    <label for="export_year" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
+                                        Year Level
+                                    </label>
+                                    <select id="export_year" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
+                                        <option value="All Years">All Years</option>
+                                        <option value="1">1st Year</option>
+                                        <option value="2">2nd Year</option>
+                                        <option value="3">3rd Year</option>
+                                        <option value="4">4th Year</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="export_semester" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
+                                        Semester
+                                    </label>
+                                    <select id="export_semester" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
+                                        <option value="All Semesters">All Semesters</option>
+                                        @foreach($semesters as $semester)
+                                            <option value="{{ $semester }}">{{ $semester }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="export_section" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
+                                        Section
+                                    </label>
+                                    <select id="export_section" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
+                                        <option value="All Sections">All Sections</option>
+                                        @foreach($sections as $section)
+                                            <option value="{{ $section }}">{{ $section }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
                             </div>
+                            <p id="export_scope_note" class="mt-3 text-xs text-slate-500">Exports the full student list.</p>
                         </div>
 
                         <div class="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -546,7 +676,7 @@
                             <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
                                 <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Scope</p>
                                 <p id="report_scope_title" class="mt-1 text-sm font-bold text-slate-800">All Sections</p>
-                                <p class="text-[11px] text-slate-400 mt-1">Uses the section filter above</p>
+                                <p id="report_scope_detail" class="text-[11px] text-slate-400 mt-1">Uses the filters above</p>
                             </div>
                             <div class="rounded-xl border border-slate-100 bg-slate-50 p-4">
                                 <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Contents</p>
@@ -579,19 +709,28 @@
         const registrarSections = {
             overview: document.getElementById('registrar-tab-overview'),
             export: document.getElementById('registrar-tab-export'),
-            'not-timed-out': document.getElementById('registrar-tab-not-timed-out')
+            'not-timed-out': document.getElementById('registrar-tab-not-timed-out'),
+            archived: document.getElementById('registrar-tab-archived')
         };
 
         function registrarSectionFromHash() {
             if (window.location.hash === '#export-records') return 'export';
             if (window.location.hash === '#not-timed-out') return 'not-timed-out';
+            if (window.location.hash === '#archived-students') return 'archived';
+            if (new URLSearchParams(window.location.search).has('archive_page')) return 'archived';
             return 'overview';
         }
 
         function hashForSection(section) {
             if (section === 'export') return '#export-records';
             if (section === 'not-timed-out') return '#not-timed-out';
-            return window.location.pathname + window.location.search;
+            if (section === 'archived') return '#archived-students';
+
+            const url = new URL(window.location.href);
+            url.searchParams.delete('archive_page');
+            url.hash = '';
+
+            return url.pathname + url.search;
         }
 
         function setRegistrarSection(section, updateHash = true) {
@@ -630,6 +769,9 @@
         window.addEventListener('hashchange', () => setRegistrarSection(registrarSectionFromHash(), false));
         setRegistrarSection(registrarSectionFromHash(), false);
 
+        const exportSearchInput = document.getElementById('export_search');
+        const exportYearSelect = document.getElementById('export_year');
+        const exportSemesterSelect = document.getElementById('export_semester');
         const exportSectionSelect = document.getElementById('export_section');
         const downloadStudentRecords = document.getElementById('download_student_records');
         const downloadStudentReports = document.getElementById('download_student_reports');
@@ -637,41 +779,132 @@
         const exportScopeDetail = document.getElementById('export_scope_detail');
         const exportScopeNote = document.getElementById('export_scope_note');
         const reportScopeTitle = document.getElementById('report_scope_title');
+        const reportScopeDetail = document.getElementById('report_scope_detail');
+        const EXPORT_SECTIONS_BY_YEAR_SEMESTER = @json($sectionsByYearSemester ?? []);
 
-        function exportUrlFor(baseUrl, section) {
+        function exportSectionOptions() {
+            const year = exportYearSelect?.value || 'All Years';
+            const semester = exportSemesterSelect?.value || 'All Semesters';
+            const sections = new Set();
+
+            Object.entries(EXPORT_SECTIONS_BY_YEAR_SEMESTER || {}).forEach(function ([yearKey, bySemester]) {
+                if (year !== 'All Years' && String(yearKey) !== String(year)) {
+                    return;
+                }
+
+                Object.entries(bySemester || {}).forEach(function ([semesterKey, list]) {
+                    if (semester !== 'All Semesters' && semesterKey !== semester) {
+                        return;
+                    }
+
+                    (list || []).forEach(function (section) {
+                        sections.add(section);
+                    });
+                });
+            });
+
+            return Array.from(sections).sort();
+        }
+
+        function populateExportSectionOptions(selectedSection) {
+            if (!exportSectionSelect) return;
+
+            const current = selectedSection || exportSectionSelect.value;
+            const sections = exportSectionOptions();
+
+            exportSectionSelect.innerHTML = '';
+
+            const allOption = document.createElement('option');
+            allOption.value = 'All Sections';
+            allOption.textContent = 'All Sections';
+            exportSectionSelect.appendChild(allOption);
+
+            sections.forEach(function (section) {
+                const option = document.createElement('option');
+                option.value = section;
+                option.textContent = section;
+                exportSectionSelect.appendChild(option);
+            });
+
+            exportSectionSelect.value = current && sections.includes(current) ? current : 'All Sections';
+        }
+
+        function exportUrlFor(baseUrl) {
             const url = new URL(baseUrl, window.location.origin);
+            const search = (exportSearchInput?.value || '').trim();
+            const year = exportYearSelect?.value || 'All Years';
+            const semester = exportSemesterSelect?.value || 'All Semesters';
+            const section = exportSectionSelect?.value || 'All Sections';
 
-            if (section && section !== 'All Sections') {
-                url.searchParams.set('section', section);
-            }
+            if (search !== '') url.searchParams.set('search', search);
+            if (year !== 'All Years') url.searchParams.set('year', year);
+            if (semester !== 'All Semesters') url.searchParams.set('semester', semester);
+            if (section !== 'All Sections') url.searchParams.set('section', section);
 
             return url.pathname + url.search;
         }
 
-        function updateExportSectionFilter() {
-            if (!exportSectionSelect) return;
+        function exportFilterSummary() {
+            const parts = [];
+            const search = (exportSearchInput?.value || '').trim();
+            const year = exportYearSelect?.value || 'All Years';
+            const semester = exportSemesterSelect?.value || 'All Semesters';
+            const section = exportSectionSelect?.value || 'All Sections';
 
-            const section = exportSectionSelect.value;
+            if (search !== '') parts.push('Name: '.concat(search));
+            if (year !== 'All Years') parts.push('Year '.concat(year));
+            if (semester !== 'All Semesters') parts.push(semester);
+            if (section !== 'All Sections') parts.push('Section '.concat(section));
+
+            return parts;
+        }
+
+        function updateExportFilters() {
+            if (!downloadStudentRecords && !downloadStudentReports) return;
 
             if (downloadStudentRecords) {
-                downloadStudentRecords.href = exportUrlFor(downloadStudentRecords.dataset.exportBaseUrl, section);
+                downloadStudentRecords.href = exportUrlFor(downloadStudentRecords.dataset.exportBaseUrl);
             }
 
             if (downloadStudentReports) {
-                downloadStudentReports.href = exportUrlFor(downloadStudentReports.dataset.exportBaseUrl, section);
+                downloadStudentReports.href = exportUrlFor(downloadStudentReports.dataset.exportBaseUrl);
             }
 
-            const isAllSections = section === 'All Sections';
-            if (exportScopeTitle) exportScopeTitle.textContent = isAllSections ? 'All student records' : 'Section '.concat(section);
-            if (exportScopeDetail) exportScopeDetail.textContent = isAllSections ? 'Exports the full student list' : 'Exports only this section';
-            if (exportScopeNote) exportScopeNote.textContent = isAllSections
-                ? 'Exports the full student list.'
-                : 'Only students in '.concat(section, ' will be downloaded.');
-            if (reportScopeTitle) reportScopeTitle.textContent = isAllSections ? 'All Sections' : section;
+            const parts = exportFilterSummary();
+            const hasFilters = parts.length > 0;
+            const summary = parts.join(' • ');
+
+            if (exportScopeTitle) {
+                exportScopeTitle.textContent = hasFilters ? 'Filtered student records' : 'All student records';
+            }
+            if (exportScopeDetail) {
+                exportScopeDetail.textContent = hasFilters ? summary : 'Exports the full student list';
+            }
+            if (exportScopeNote) {
+                exportScopeNote.textContent = hasFilters
+                    ? 'Only students matching these filters will be downloaded.'
+                    : 'Exports the full student list.';
+            }
+            if (reportScopeTitle) {
+                reportScopeTitle.textContent = hasFilters ? 'Filtered report' : 'All Sections';
+            }
+            if (reportScopeDetail) {
+                reportScopeDetail.textContent = hasFilters ? summary : 'Uses the filters above';
+            }
         }
 
-        exportSectionSelect?.addEventListener('change', updateExportSectionFilter);
-        updateExportSectionFilter();
+        exportSearchInput?.addEventListener('input', updateExportFilters);
+        exportYearSelect?.addEventListener('change', function () {
+            populateExportSectionOptions('All Sections');
+            updateExportFilters();
+        });
+        exportSemesterSelect?.addEventListener('change', function () {
+            populateExportSectionOptions('All Sections');
+            updateExportFilters();
+        });
+        exportSectionSelect?.addEventListener('change', updateExportFilters);
+        populateExportSectionOptions('All Sections');
+        updateExportFilters();
 
         const entriesTodayCount = document.getElementById('entries-today-count');
 
@@ -699,6 +932,7 @@
         refreshEntriesToday();
         setInterval(refreshEntriesToday, 3000);
     </script>
+    @include('partials.auto-refresh')
     @include('partials.idle-logout')
 
 </body>

@@ -597,6 +597,7 @@
         });
     }
 </script>
+    @include('partials.auto-refresh')
     @include('partials.idle-logout')
 
 </body>

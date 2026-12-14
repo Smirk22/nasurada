@@ -49,7 +49,7 @@ class SuperAdminController extends Controller
             'admins' => User::where('role', 'Admin')->count(),
             'registrars' => User::where('role', 'Registrar')->count(),
             'security' => User::where('role', 'Security')->count(),
-            'students' => Student::count(),
+            'students' => Student::notArchived()->count(),
             'entries_today' => EntryLog::whereDate('date', today())->count(),
             'alerts_today' => EntryLog::whereDate('date', today())
                 ->whereIn('status', ['denied', 'unknown', 'expired'])

@@ -400,6 +400,8 @@
 
     <script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
 
+    @include('partials.rfid-duplicate-modal')
+
     <!-- Visitor RFID Picker -->
     <script>
         const visitorForm = document.getElementById('temporaryPassForm');
@@ -468,7 +470,7 @@
                 scanVisitorRfidInput.classList.add('d-none');
                 scanVisitorRfidHint.classList.add('d-none');
                 showVisitorRfidWarning(tag + ' is already assigned to ' + assignedOwner + '. Scan another tag.');
-                window.alert('This rfid is already registered');
+                showRfidDuplicateModal(tag + ' is already assigned to ' + assignedOwner + '. Please scan a different RFID tag.');
                 openVisitorRfidDropdown();
 
                 return false;
@@ -820,6 +822,7 @@
             });
         }
     </script>
+    @include('partials.auto-refresh')
     @include('partials.idle-logout')
 
 </body>

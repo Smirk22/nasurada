@@ -41,6 +41,7 @@ class AdminEntryLogsExportTest extends TestCase
             'last_name' => 'Cruz',
             'course' => 'BSIT',
             'year_level' => 1,
+            'semester' => '1st Semester',
             'section' => 'S1A1',
             'status' => 'Enrolled',
         ]);
@@ -51,6 +52,7 @@ class AdminEntryLogsExportTest extends TestCase
             'last_name' => 'Santos',
             'course' => 'BSIT',
             'year_level' => 2,
+            'semester' => '2nd Semester',
             'section' => 'S3B1',
             'status' => 'Enrolled',
         ]);
@@ -95,6 +97,10 @@ class AdminEntryLogsExportTest extends TestCase
             ->assertOk()
             ->assertSee('id="admin-tab-reports"', false)
             ->assertSee(route('admin.reports.entry-logs.export'), false)
+            ->assertSee('name="name"', false)
+            ->assertSee('name="year"', false)
+            ->assertSee('name="semester"', false)
+            ->assertSee('name="type"', false)
             ->assertSee('name="from"', false)
             ->assertSee('name="to"', false)
             ->assertSee('Export Entry Logs (CSV)')
@@ -154,6 +160,52 @@ class AdminEntryLogsExportTest extends TestCase
         $this->assertStringNotContainsString('MAR87654321', $content);
         $this->assertStringContainsString('ENG12345678', $content);
         $this->assertStringNotContainsString('Pedro Pan', $content);
+    }
+
+    public function test_export_honors_name_year_semester_and_type_filters(): void
+    {
+        $this->createLogs();
+        $admin = $this->admin();
+
+        $nameContent = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['name' => 'Maria']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('ENG12345678', $nameContent);
+        $this->assertStringNotContainsString('MAR87654321', $nameContent);
+        $this->assertStringNotContainsString('Pedro Pan', $nameContent);
+
+        $yearContent = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['year' => 2]))
+            ->streamedContent();
+
+        $this->assertStringContainsString('ENG12345678', $yearContent);
+        $this->assertStringNotContainsString('MAR87654321', $yearContent);
+        $this->assertStringNotContainsString('Pedro Pan', $yearContent);
+
+        $semesterContent = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['semester' => '1st Semester']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('MAR87654321', $semesterContent);
+        $this->assertStringNotContainsString('ENG12345678', $semesterContent);
+        $this->assertStringNotContainsString('Pedro Pan', $semesterContent);
+
+        $visitorContent = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['type' => 'visitor']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('Pedro Pan', $visitorContent);
+        $this->assertStringNotContainsString('MAR87654321', $visitorContent);
+        $this->assertStringNotContainsString('ENG12345678', $visitorContent);
+
+        $studentContent = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['type' => 'student']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('MAR87654321', $studentContent);
+        $this->assertStringContainsString('ENG12345678', $studentContent);
+        $this->assertStringNotContainsString('Pedro Pan', $studentContent);
     }
 
     public function test_export_is_recorded_in_the_activity_monitor(): void

@@ -209,6 +209,9 @@
             } else if (scan.reason === 'daily_limit_reached') {
                 $('action').textContent = 'DAILY LIMIT REACHED';
                 $('message').textContent = 'This ID already has a time-in and time-out today.';
+            } else if (scan.reason === 'archived_student') {
+                $('action').textContent = 'ARCHIVED STUDENT';
+                $('message').textContent = 'This student record is archived. Please proceed to the registrar.';
             } else {
                 $('action').textContent = 'NOT ALLOWED';
                 $('message').textContent = 'Please proceed to the registrar\'s office.';

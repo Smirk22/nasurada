@@ -89,12 +89,15 @@ Route::middleware(['auth', 'role:SuperAdmin,Admin,Registrar'])->group(function (
     Route::get('/registrar/students', [RegistrarController::class, 'students'])->name('registrar.students');
     Route::get('/registrar/temporary-pass-logs', [EntryLogController::class, 'temporaryPassLogs'])->name('registrar.temporary-pass-logs');
     Route::get('/registrar/students/export', [RegistrarController::class, 'exportStudents'])->name('registrar.students.export');
+    Route::get('/registrar/students/check-number', [RegistrarController::class, 'checkStudentNumber'])->name('registrar.students.check-number');
     Route::get('/registrar/reports/export', [RegistrarController::class, 'exportReports'])->name('registrar.reports.export');
     Route::post('/registrar/students', [RegistrarController::class, 'store'])->name('registrar.students.store');
     Route::post('/registrar/sections', [RegistrarController::class, 'storeSection'])->name('registrar.sections.store');
+    Route::post('/registrar/courses', [RegistrarController::class, 'storeCourse'])->name('registrar.courses.store');
     Route::put('/registrar/students/{student}', [RegistrarController::class, 'update'])->name('registrar.students.update');
     Route::post('/registrar/students/{student}/photo', [RegistrarController::class, 'updatePhoto'])->name('registrar.students.photo');
-    Route::delete('/registrar/students/{student}', [RegistrarController::class, 'destroy'])->name('registrar.students.destroy');
+    Route::post('/registrar/students/{student}/archive', [RegistrarController::class, 'archive'])->name('registrar.students.archive');
+    Route::patch('/registrar/students/{student}/restore', [RegistrarController::class, 'restore'])->name('registrar.students.restore');
     Route::post('/registrar/students/unenroll-all', [RegistrarController::class, 'unenrollAll'])->name('registrar.students.unenrollAll');
 
     // Registration scan mode: taps are captured for enrollment, not logged as gate entries.

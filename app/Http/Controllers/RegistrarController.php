@@ -6,6 +6,8 @@ use App\Models\ActivityLog;
 use App\Models\EntryLog;
 use App\Models\Setting;
 use App\Models\Student;
+use App\Models\StudentTemporaryPass;
+use App\Models\Visitor;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -13,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -39,6 +42,20 @@ class RegistrarController extends Controller
 
     private const LEGACY_SECTIONS_SETTING_KEY = 'student_sections_by_year';
 
+    private const COURSES_SETTING_KEY = 'student_courses';
+
+    /**
+     * @var array<int, string>
+     */
+    private const DEFAULT_COURSES = ['BSIT'];
+
+    /**
+     * @var array<string, string>
+     */
+    private const COURSE_LABELS = [
+        'BSIT' => 'BSIT (Bachelor of Science in Information Technology)',
+    ];
+
     /**
      * @var array<int, string>
      */
@@ -46,15 +63,16 @@ class RegistrarController extends Controller
 
     public function dashboard()
     {
-        $totalStudents = Student::count();
+        $totalStudents = Student::notArchived()->count();
         $sectionsByYearSemester = $this->sectionsByYearSemester();
         $sections = collect($sectionsByYearSemester)->flatten(2)->unique()->values()->all();
+        $semesters = self::SEMESTERS;
         $entriesToday = EntryLog::whereDate('date', today())
             ->where('status', 'granted')
             ->count();
 
         // Year > Section breakdown
-        $sectionBreakdown = Student::query()
+        $sectionBreakdown = Student::notArchived()
             ->selectRaw('year_level, section, COUNT(*) as total')
             ->whereNotNull('section')
             ->where('section', '<>', '')
@@ -68,18 +86,25 @@ class RegistrarController extends Controller
         $entrySummaryToday = EntryLog::query()
             ->whereDate('date', today())
             ->where('status', 'granted')
-            ->with('student:id,year_level,section')
+            ->with('student:id,year_level,section,archived_at')
             ->get()
-            ->filter(fn ($log) => $log->student !== null)
+            ->filter(fn ($log) => $log->student !== null && ! $log->student->isArchived())
             ->groupBy(fn ($log) => $log->student->year_level.' — '.$log->student->section)
             ->map->count()
             ->sortKeys();
 
         // Enrollment status overview
-        $enrollmentStatus = Student::query()
+        $enrollmentStatus = Student::notArchived()
             ->selectRaw('status, COUNT(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status');
+
+        $archivedStudents = Student::archived()
+            ->orderByDesc('archived_at')
+            ->paginate(10, ['*'], 'archive_page')
+            ->withQueryString();
+
+        $archivedCount = Student::archived()->count();
 
         // Recent student-related activity. Super Admin and Admin accounts can
         // use the registrar pages, so keep their student-record changes here
@@ -100,6 +125,7 @@ class RegistrarController extends Controller
             ->whereNotNull('time_in')
             ->whereNull('time_out')
             ->whereNotNull('student_id')
+            ->whereHas('student', fn ($query) => $query->notArchived())
             ->with('student:id,student_number,first_name,last_name,year_level,section')
             ->orderByDesc('time_in')
             ->get();
@@ -107,18 +133,25 @@ class RegistrarController extends Controller
         return view('rdashboard', compact(
             'totalStudents',
             'sections',
+            'sectionsByYearSemester',
+            'semesters',
             'entriesToday',
             'sectionBreakdown',
             'entrySummaryToday',
             'enrollmentStatus',
             'recentActivities',
-            'notTimedOutToday'
+            'notTimedOutToday',
+            'archivedStudents',
+            'archivedCount'
         ));
     }
 
     public function students(Request $request)
     {
+        $activeSemester = $this->activeSemester($request);
+
         $students = $this->filteredStudents($request)
+            ->where('semester', $activeSemester)
             ->orderBy('last_name')
             ->orderBy('first_name')
             ->orderBy('id')
@@ -126,31 +159,56 @@ class RegistrarController extends Controller
             ->withQueryString();
 
         $assignedRfidOwners = Student::query()
-            ->whereNotNull('rfid_tag')
-            ->where('rfid_tag', '!=', '')
-            ->get(['first_name', 'last_name', 'rfid_tag'])
+            ->where(function ($query) {
+                $query->whereNotNull('rfid_tag')->where('rfid_tag', '!=', '')
+                    ->orWhereNotNull('archived_rfid_tag')->where('archived_rfid_tag', '!=', '');
+            })
+            ->get(['first_name', 'last_name', 'rfid_tag', 'archived_rfid_tag', 'archived_at'])
             ->mapWithKeys(function (Student $student) {
-                $tag = strtoupper(preg_replace('/\s+/', '', $student->rfid_tag));
+                $name = trim($student->first_name.' '.$student->last_name);
 
-                return [$tag => trim($student->first_name.' '.$student->last_name)];
+                if ($student->isArchived()) {
+                    $name .= ' (archived student)';
+                }
+
+                $owners = [];
+
+                foreach ([$student->rfid_tag, $student->archived_rfid_tag] as $tag) {
+                    $normalized = strtoupper(preg_replace('/\s+/', '', (string) $tag));
+
+                    if ($normalized !== '') {
+                        $owners[$normalized] = $name;
+                    }
+                }
+
+                return $owners;
             })
             ->all();
 
-        $latestStudentNumber = Student::query()
+        $latestStudentNumber = Student::notArchived()
             ->latest('id')
             ->value('student_number');
 
-        $totalStudents = Student::count();
+        $totalStudents = Student::notArchived()->count();
+        $semesterCounts = Student::notArchived()
+            ->whereNotNull('semester')
+            ->selectRaw('semester, COUNT(*) as total')
+            ->groupBy('semester')
+            ->pluck('total', 'semester');
         $sectionsByYearSemester = $this->sectionsByYearSemester();
         $semesters = self::SEMESTERS;
+        $courses = $this->courseOptions();
 
         return view('registrar.students', compact(
             'students',
             'assignedRfidOwners',
             'latestStudentNumber',
             'totalStudents',
+            'semesterCounts',
+            'activeSemester',
             'sectionsByYearSemester',
-            'semesters'
+            'semesters',
+            'courses'
         ));
     }
 
@@ -245,8 +303,25 @@ class RegistrarController extends Controller
 
         $query = $this->filteredStudents($request);
 
-        $section = $request->input('section');
-        $scope = $section && $section !== 'All Sections' ? (string) $section : 'All Sections';
+        $scopeParts = [];
+
+        if ($request->filled('search')) {
+            $scopeParts[] = 'Name: '.trim((string) $request->input('search'));
+        }
+
+        if ($request->filled('year') && $request->input('year') !== 'All Years') {
+            $scopeParts[] = 'Year '.$request->input('year');
+        }
+
+        if ($request->filled('semester') && in_array($request->input('semester'), self::SEMESTERS, true)) {
+            $scopeParts[] = (string) $request->input('semester');
+        }
+
+        if ($request->filled('section') && $request->input('section') !== 'All Sections') {
+            $scopeParts[] = 'Section '.$request->input('section');
+        }
+
+        $scope = $scopeParts === [] ? 'All Sections' : implode(' • ', $scopeParts);
 
         $totalStudents = (clone $query)->count();
         $confirmedStudents = (clone $query)->where('enrollment_confirmed', true)->count();
@@ -395,7 +470,7 @@ class RegistrarController extends Controller
      */
     private function filteredStudents(Request $request): Builder
     {
-        $query = Student::query();
+        $query = Student::notArchived();
 
         if ($request->filled('search')) {
             // Match each word against the name/number columns so searches such
@@ -423,7 +498,36 @@ class RegistrarController extends Controller
             $query->where('section', $request->input('section'));
         }
 
+        if ($request->filled('semester') && in_array($request->input('semester'), self::SEMESTERS, true)) {
+            $query->where('semester', $request->input('semester'));
+        }
+
         return $query;
+    }
+
+    /**
+     * Check whether a student number is already used. Called by the Add New
+     * Student form so the duplicate error can stay inside the modal.
+     */
+    public function checkStudentNumber(Request $request): JsonResponse
+    {
+        $number = strtoupper(trim((string) $request->query('student_number', '')));
+
+        if ($number === '') {
+            return response()->json([
+                'exists' => false,
+                'message' => null,
+            ]);
+        }
+
+        $exists = Student::query()
+            ->where('student_number', $number)
+            ->exists();
+
+        return response()->json([
+            'exists' => $exists,
+            'message' => $exists ? 'This student number already exists in the system.' : null,
+        ]);
     }
 
     public function store(Request $request)
@@ -433,8 +537,8 @@ class RegistrarController extends Controller
         ]);
 
         $validated = $request->validate([
-            // Student Number - Required, Unique, Format: 3 letters + 8 numbers (e.g., MAR87654320)
-            'student_number' => 'required|unique:students,student_number|regex:/^[A-Z]{3}\d{8}$/',
+            // Student Number - Required, Unique, Format: 3 letters + numbers (e.g., MAR87654320)
+            'student_number' => 'required|max:255|unique:students,student_number|regex:/^[A-Z]{3}\d+$/',
 
             // First Name - Letters only, no numbers or special characters
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
@@ -448,8 +552,8 @@ class RegistrarController extends Controller
             // Suffix - Optional (Jr., Sr., III, etc.)
             'suffix' => 'nullable|string|max:20|regex:/^[a-zA-Z0-9.\s-]+$/',
 
-            // Course - Only BSIT allowed (pilot program)
-            'course' => 'required|in:BSIT',
+            // Course - Must be one of the courses in the registrar's list
+            'course' => ['required', 'string', Rule::in(array_keys($this->courseOptions()))],
 
             // Year Level - Only 1, 2, 3, or 4
             'year_level' => 'required|integer|in:1,2,3,4',
@@ -469,13 +573,13 @@ class RegistrarController extends Controller
             // Photo - Required, JPG/JPEG/PNG/WebP up to 2 MB
             'photo' => 'required|file|max:2048',
         ], [
-            'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
+            'student_number.regex' => 'Student Number must be 3 letters followed by numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
             'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
             'last_name.regex' => 'Last Name can only contain letters, spaces, hyphens, and apostrophes.',
             'suffix.regex' => 'Suffix may contain letters, numbers, spaces, dots, and hyphens only.',
-            'course.in' => 'Only BSIT course is available for this pilot program.',
+            'course.in' => 'Select a valid course.',
             'year_level.in' => 'Year Level must be between 1st and 4th year.',
             'semester.required' => 'Semester is required.',
             'semester.in' => 'Semester must be 1st Semester or 2nd Semester.',
@@ -489,6 +593,16 @@ class RegistrarController extends Controller
             'photo.max' => 'The photo must not be larger than 2 MB.',
         ]);
 
+        $rfidTag = strtoupper(preg_replace('/\s+/', '', (string) $validated['rfid_tag']));
+
+        if (Student::archived()
+            ->whereRaw("UPPER(REPLACE(archived_rfid_tag, ' ', '')) = ?", [$rfidTag])
+            ->exists()) {
+            return redirect()->back()->withInput()->withErrors([
+                'rfid_tag' => 'This RFID tag is already assigned to an archived student.',
+            ]);
+        }
+
         $file = $request->file('photo');
         $extension = strtolower($file->getClientOriginalExtension());
         $imageInfo = @getimagesize($file->getRealPath());
@@ -499,11 +613,26 @@ class RegistrarController extends Controller
             ]);
         }
 
+        $photoHash = hash_file('sha256', $file->getRealPath());
+
+        if ($photoHash === false) {
+            return redirect()->back()->withInput()->withErrors([
+                'photo' => 'The uploaded photo could not be read. Please choose another image.',
+            ]);
+        }
+
+        if (Student::query()->where('photo_hash', $photoHash)->exists()) {
+            return redirect()->back()->withInput()->withErrors([
+                'photo' => 'This photo is already used by another student record.',
+            ]);
+        }
+
         $filename = Str::random(40).'.'.$extension;
         Storage::disk('public')->putFileAs('student-photos', $file, $filename);
 
         unset($validated['photo']);
         $validated['photo'] = 'student-photos/'.$filename;
+        $validated['photo_hash'] = $photoHash;
         $validated['status'] = 'Enrolled';
         $validated['school_year'] = Student::currentSchoolYear();
         $validated['enrollment_confirmed'] = true;
@@ -520,17 +649,23 @@ class RegistrarController extends Controller
 
     public function update(Request $request, Student $student)
     {
+        if ($student->isArchived()) {
+            return redirect()
+                ->route('registrar.students')
+                ->with('success', 'Archived students cannot be edited. Restore the record first.');
+        }
+
         $request->merge([
             'student_number' => strtoupper(trim((string) $request->input('student_number'))),
         ]);
 
         $validated = $request->validate([
-            'student_number' => 'required|unique:students,student_number,'.$student->id.'|regex:/^[A-Z]{3}\d{8}$/',
+            'student_number' => 'required|max:255|unique:students,student_number,'.$student->id.'|regex:/^[A-Z]{3}\d+$/',
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'middle_name' => 'nullable|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'last_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'suffix' => 'nullable|string|max:20|regex:/^[a-zA-Z0-9.\s-]+$/',
-            'course' => 'required|in:BSIT',
+            'course' => ['required', 'string', Rule::in(array_keys($this->courseOptions()))],
             'year_level' => 'required|integer|in:1,2,3,4',
             'semester' => ['required', 'string', Rule::in(self::SEMESTERS)],
             'section' => ['required', 'string', Rule::in($this->sectionsForYearSemester($request->input('year_level'), $request->input('semester')))],
@@ -538,13 +673,13 @@ class RegistrarController extends Controller
             'rfid_tag' => 'nullable|string|unique:students,rfid_tag,'.$student->id,
             'status' => 'required|string',
         ], [
-            'student_number.regex' => 'Student Number must be 3 letters followed by 8 numbers (e.g., MAR87654320)',
+            'student_number.regex' => 'Student Number must be 3 letters followed by numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
             'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
             'last_name.regex' => 'Last Name can only contain letters, spaces, hyphens, and apostrophes.',
             'suffix.regex' => 'Suffix may contain letters, numbers, spaces, dots, and hyphens only.',
-            'course.in' => 'Only BSIT course is available for this pilot program.',
+            'course.in' => 'Select a valid course.',
             'year_level.in' => 'Year Level must be between 1st and 4th year.',
             'semester.required' => 'Semester is required.',
             'semester.in' => 'Semester must be 1st Semester or 2nd Semester.',
@@ -552,6 +687,17 @@ class RegistrarController extends Controller
             'phone_number.regex' => 'Phone Number must be a valid PH mobile number (e.g., 09171234567 or +639171234567).',
             'rfid_tag.unique' => 'This RFID tag is already assigned to another student.',
         ]);
+
+        $rfidTag = strtoupper(preg_replace('/\s+/', '', (string) ($validated['rfid_tag'] ?? '')));
+
+        if ($rfidTag !== '' && Student::archived()
+            ->whereKeyNot($student->id)
+            ->whereRaw("UPPER(REPLACE(archived_rfid_tag, ' ', '')) = ?", [$rfidTag])
+            ->exists()) {
+            return redirect()->back()->withErrors([
+                'rfid_tag' => 'This RFID tag is already assigned to an archived student.',
+            ]);
+        }
 
         $student->update($validated);
 
@@ -565,6 +711,12 @@ class RegistrarController extends Controller
 
     public function updatePhoto(Request $request, Student $student): RedirectResponse
     {
+        if ($student->isArchived()) {
+            return redirect()
+                ->route('registrar.students')
+                ->with('success', 'Archived students cannot be edited. Restore the record first.');
+        }
+
         $request->validate([
             'photo' => 'required|file|max:2048',
         ], [
@@ -580,6 +732,23 @@ class RegistrarController extends Controller
         if (! in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true) || ! $imageInfo) {
             return redirect()->back()->withErrors([
                 'photo' => 'The photo must be a valid JPG, JPEG, PNG, or WebP image.',
+            ]);
+        }
+
+        $photoHash = hash_file('sha256', $file->getRealPath());
+
+        if ($photoHash === false) {
+            return redirect()->back()->withErrors([
+                'photo' => 'The uploaded photo could not be read. Please choose another image.',
+            ]);
+        }
+
+        if (Student::query()
+            ->where('photo_hash', $photoHash)
+            ->whereKeyNot($student->id)
+            ->exists()) {
+            return redirect()->back()->withErrors([
+                'photo' => 'This photo is already used by another student record.',
             ]);
         }
 
@@ -603,6 +772,7 @@ class RegistrarController extends Controller
 
         $student->update([
             'photo' => 'student-photos/'.$filename,
+            'photo_hash' => $photoHash,
         ]);
 
         ActivityLog::log(
@@ -613,20 +783,88 @@ class RegistrarController extends Controller
         return redirect()->back()->with('success', 'Student photo updated!');
     }
 
-    public function destroy(Student $student)
+    public function archive(Student $student): RedirectResponse
     {
-        $details = "Removed student {$student->first_name} {$student->last_name} ({$student->student_number})";
+        if ($student->isArchived()) {
+            return redirect()->back()->with('success', 'This student is already archived.');
+        }
 
-        $student->delete();
+        $student->update([
+            'archived_at' => now(),
+        ]);
 
-        ActivityLog::log('Unenrolled / Deleted Student', $details);
+        // An archived student must not keep an active temporary pass.
+        StudentTemporaryPass::query()
+            ->where('student_id', $student->id)
+            ->whereNull('removed_at')
+            ->update(['removed_at' => now()]);
 
-        return redirect()->back()->with('success', 'Student record deleted.');
+        ActivityLog::log(
+            'Archived Student',
+            "Archived student {$student->first_name} {$student->last_name} ({$student->student_number})."
+        );
+
+        return redirect()->back()->with(
+            'success',
+            'Student archived. Their RFID tag remains assigned and the record is now in the Archive tab of the registrar dashboard.'
+        );
+    }
+
+    public function restore(Student $student): RedirectResponse
+    {
+        if (! $student->isArchived()) {
+            return redirect()->back()->with('success', 'This student is already active.');
+        }
+
+        $archivedTag = $student->archived_rfid_tag;
+        $normalizedTag = $archivedTag ? strtoupper(preg_replace('/\s+/', '', $archivedTag)) : '';
+
+        $tagAvailable = $normalizedTag !== ''
+            && ! Student::notArchived()
+                ->whereKeyNot($student->id)
+                ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$normalizedTag])
+                ->exists()
+            && ! StudentTemporaryPass::active()
+                ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$normalizedTag])
+                ->exists()
+            && ! Visitor::active()
+                ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$normalizedTag])
+                ->exists();
+
+        $updates = [
+            'archived_at' => null,
+            'archived_rfid_tag' => null,
+        ];
+
+        // New archived records keep their tag in rfid_tag. Older records kept
+        // it in archived_rfid_tag, so restore it only when it is still free.
+        if (! $student->rfid_tag && $tagAvailable) {
+            $updates['rfid_tag'] = $normalizedTag;
+        }
+
+        $student->update($updates);
+
+        ActivityLog::log(
+            'Restored Student',
+            "Restored student {$student->first_name} {$student->last_name} ({$student->student_number})."
+        );
+
+        if ($student->rfid_tag) {
+            $message = 'Student restored to the active student records. Their RFID tag remains assigned.';
+        } elseif ($normalizedTag !== '' && ! $tagAvailable) {
+            $message = 'Student restored to the active student records, but their archived RFID tag is already in use. Assign a new tag if needed.';
+        } else {
+            $message = 'Student restored to the active student records.';
+        }
+
+        return redirect()
+            ->to(route('rdashboard').'#archived-students')
+            ->with('success', $message);
     }
 
     public function unenrollAll()
     {
-        Student::query()->update([
+        Student::notArchived()->update([
             'status' => 'Unenrolled',
             'rfid_tag' => null,
         ]);
@@ -637,6 +875,17 @@ class RegistrarController extends Controller
         );
 
         return redirect()->back()->with('success', 'End of Semester process completed. All students un-enrolled and RFID tags unassigned.');
+    }
+
+    /**
+     * The semester currently activated on the student records page.
+     */
+    private function activeSemester(Request $request): string
+    {
+        $semester = $request->query('semester');
+        $semester = is_string($semester) ? $semester : '';
+
+        return in_array($semester, self::SEMESTERS, true) ? $semester : self::SEMESTERS[0];
     }
 
     /**
@@ -719,6 +968,68 @@ class RegistrarController extends Controller
         return $sections;
     }
 
+    /**
+     * Course codes available in the registrar's course dropdown.
+     *
+     * @return array<int, string>
+     */
+    private function courseCodes(): array
+    {
+        $stored = Setting::value(self::COURSES_SETTING_KEY);
+        $decoded = is_string($stored) && $stored !== '' ? json_decode($stored, true) : null;
+        $courses = is_array($decoded) ? $decoded : [];
+
+        $courses = array_merge(self::DEFAULT_COURSES, $courses);
+        $courses = array_map(static fn ($course) => strtoupper(trim((string) $course)), $courses);
+        $courses = array_values(array_unique($courses));
+
+        return array_values(array_filter(
+            $courses,
+            static fn (string $course) => $course !== '' && preg_match('/^[A-Z0-9 .&()\/-]+$/', $course)
+        ));
+    }
+
+    /**
+     * Course dropdown options keyed by course code.
+     *
+     * @return array<string, string>
+     */
+    private function courseOptions(): array
+    {
+        $options = [];
+
+        foreach ($this->courseCodes() as $course) {
+            $options[$course] = self::COURSE_LABELS[$course] ?? $course;
+        }
+
+        return $options;
+    }
+
+    public function storeCourse(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'course' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9 .&()\/-]+$/'],
+        ], [
+            'course.regex' => 'Course may contain letters, numbers, spaces, and basic punctuation only.',
+        ]);
+
+        $course = strtoupper(trim((string) preg_replace('/\s+/', ' ', $validated['course'])));
+        $courses = $this->courseCodes();
+
+        if (! in_array($course, $courses, true)) {
+            $courses[] = $course;
+            Setting::put(self::COURSES_SETTING_KEY, json_encode($courses));
+
+            ActivityLog::log('Added Course', "Added course {$course}.");
+        }
+
+        return response()->json([
+            'ok' => true,
+            'course' => $course,
+            'courses' => $this->courseOptions(),
+        ]);
+    }
+
     public function storeSection(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -739,16 +1050,20 @@ class RegistrarController extends Controller
             $sectionsByYearSemester[$year][$semester] = [];
         }
 
-        if (! in_array($section, $sectionsByYearSemester[$year][$semester], true)) {
-            $sectionsByYearSemester[$year][$semester][] = $section;
-            $sectionsByYearSemester[$year][$semester] = array_values(array_unique($sectionsByYearSemester[$year][$semester]));
-            Setting::put(self::SECTIONS_SETTING_KEY, json_encode($sectionsByYearSemester));
-
-            ActivityLog::log(
-                'Added Section',
-                "Added section {$section} to Year {$year} ({$semester})."
-            );
+        if (in_array($section, $sectionsByYearSemester[$year][$semester], true)) {
+            throw ValidationException::withMessages([
+                'section' => "Section {$section} already exists for Year {$year} ({$semester}).",
+            ]);
         }
+
+        $sectionsByYearSemester[$year][$semester][] = $section;
+        $sectionsByYearSemester[$year][$semester] = array_values(array_unique($sectionsByYearSemester[$year][$semester]));
+        Setting::put(self::SECTIONS_SETTING_KEY, json_encode($sectionsByYearSemester));
+
+        ActivityLog::log(
+            'Added Section',
+            "Added section {$section} to Year {$year} ({$semester})."
+        );
 
         return response()->json([
             'ok' => true,

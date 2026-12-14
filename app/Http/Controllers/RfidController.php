@@ -50,7 +50,9 @@ class RfidController extends Controller
             }
         }
 
-        $student = Student::whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])->first();
+        $student = Student::notArchived()
+            ->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+            ->first();
 
         // A card tapped while a staff member is registering a student or a
         // temporary pass is not a gate entry, so hand it to that form instead of
@@ -74,6 +76,30 @@ class RfidController extends Controller
                 return $this->rememberScanResponse(
                     $request,
                     $this->handleTemporaryPassScan($temporaryPass, $uid, $now, $today)
+                );
+            }
+
+            $archivedStudent = Student::archived()
+                ->where(function ($query) use ($uid) {
+                    $query->whereRaw("UPPER(REPLACE(rfid_tag, ' ', '')) = ?", [$uid])
+                        ->orWhereRaw("UPPER(REPLACE(archived_rfid_tag, ' ', '')) = ?", [$uid]);
+                })
+                ->orderByDesc('archived_at')
+                ->first();
+
+            if ($archivedStudent) {
+                return $this->rememberScanResponse(
+                    $request,
+                    $this->reject(
+                        $uid,
+                        'archived_student',
+                        'This student record is archived',
+                        403,
+                        $now,
+                        $today,
+                        $archivedStudent,
+                        'denied'
+                    )
                 );
             }
 

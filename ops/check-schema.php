@@ -18,7 +18,7 @@ $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $required = [
     'student_temporary_passes' => ['student_id', 'registered_at', 'photo_verified_at', 'photo_verified_by'],
     'entry_logs' => ['pass_holder_key'],
-    'students' => ['semester', 'middle_name', 'suffix'],
+    'students' => ['semester', 'middle_name', 'suffix', 'archived_at', 'archived_rfid_tag', 'photo_hash'],
 ];
 
 $missing = 0;

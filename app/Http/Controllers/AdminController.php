@@ -26,12 +26,12 @@ class AdminController extends Controller
         $adminCount = User::where('role', 'Admin')->count();
         $registrarCount = User::where('role', 'Registrar')->count();
         $guardCount = User::where('role', 'Security')->count();
-        $totalStudents = Student::count();
+        $totalStudents = Student::notArchived()->count();
         $invalidRfidScans = EntryLog::whereDate('date', today())
             ->whereIn('status', ['denied', 'unknown', 'expired'])
             ->count();
 
-        $studentsWithRfid = Student::whereNotNull('rfid_tag')
+        $studentsWithRfid = Student::notArchived()->whereNotNull('rfid_tag')
             ->where('rfid_tag', '!=', '')
             ->count();
         $studentsWithoutRfid = $totalStudents - $studentsWithRfid;
@@ -191,23 +191,81 @@ class AdminController extends Controller
         $validated = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'year' => ['nullable', 'integer', 'in:1,2,3,4'],
+            'semester' => ['nullable', 'string', Rule::in(['1st Semester', '2nd Semester'])],
+            'type' => ['nullable', 'string', Rule::in(['student', 'visitor'])],
         ]);
 
         $from = $validated['from'] ?? null;
         $to = $validated['to'] ?? null;
+        $name = trim((string) ($validated['name'] ?? ''));
+        $year = $validated['year'] ?? null;
+        $semester = $validated['semester'] ?? null;
+        $type = $validated['type'] ?? null;
 
         $query = EntryLog::query()
             ->with(['student', 'studentTemporaryPass', 'visitor'])
             ->when($from, fn ($query) => $query->whereDate('date', '>=', $from))
             ->when($to, fn ($query) => $query->whereDate('date', '<=', $to))
+            ->when($name !== '', function ($query) use ($name) {
+                $query->where(function ($query) use ($name) {
+                    $query->where('pass_holder_name', 'like', '%'.$name.'%')
+                        ->orWhereHas('student', function ($studentQuery) use ($name) {
+                            $studentQuery->where('first_name', 'like', '%'.$name.'%')
+                                ->orWhere('middle_name', 'like', '%'.$name.'%')
+                                ->orWhere('last_name', 'like', '%'.$name.'%')
+                                ->orWhere('student_number', 'like', '%'.$name.'%');
+                        })
+                        ->orWhereHas('visitor', function ($visitorQuery) use ($name) {
+                            $visitorQuery->where('visitor_name', 'like', '%'.$name.'%');
+                        });
+                });
+            })
+            ->when($year, function ($query) use ($year) {
+                $query->where(function ($query) use ($year) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('year_level', $year))
+                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('year_level', $year));
+                });
+            })
+            ->when($semester, function ($query) use ($semester) {
+                $query->where(function ($query) use ($semester) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('semester', $semester))
+                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('semester', $semester));
+                });
+            })
+            ->when($type === 'student', function ($query) {
+                $query->where(function ($query) {
+                    $query->whereHas('student')
+                        ->orWhere('pass_type', EntryLog::PASS_STUDENT_TEMPORARY);
+                });
+            })
+            ->when($type === 'visitor', fn ($query) => $query->where('pass_type', EntryLog::PASS_VISITOR))
             ->orderByDesc('date')
             ->orderByDesc('time_in')
             ->orderByDesc('id');
 
         $count = (clone $query)->count();
-        $range = $from || $to
-            ? ' ('.($from ?? 'earliest').' to '.($to ?? 'latest').')'
-            : '';
+
+        $filterParts = [];
+
+        if ($from || $to) {
+            $filterParts[] = 'date '.($from ?? 'earliest').' to '.($to ?? 'latest');
+        }
+        if ($name !== '') {
+            $filterParts[] = 'name "'.$name.'"';
+        }
+        if ($year) {
+            $filterParts[] = 'year '.$year;
+        }
+        if ($semester) {
+            $filterParts[] = $semester;
+        }
+        if ($type) {
+            $filterParts[] = $type;
+        }
+
+        $range = $filterParts === [] ? '' : ' ('.implode(', ', $filterParts).')';
 
         ActivityLog::log(
             'Exported Entry Logs',
@@ -272,8 +330,8 @@ class AdminController extends Controller
     public function exportSummaryReport(): StreamedResponse
     {
         $generatedAt = now();
-        $totalStudents = Student::count();
-        $studentsWithRfid = Student::whereNotNull('rfid_tag')
+        $totalStudents = Student::notArchived()->count();
+        $studentsWithRfid = Student::notArchived()->whereNotNull('rfid_tag')
             ->where('rfid_tag', '!=', '')
             ->count();
         $todayStatusCounts = [

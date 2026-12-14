@@ -18,8 +18,9 @@ class EntryLogController extends Controller
      */
     public function index()
     {
-        // Build the Year > Section list from the students that actually exist,
-        // so scans from the guard's live feed always land in the right bucket.
+        // Build the Year > Section list from every student that exists,
+        // including archived students, so their historical entry logs remain
+        // reachable from the section cards.
         $sectionsByYear = Student::query()
             ->whereNotNull('section')
             ->where('section', '<>', '')
@@ -299,7 +300,7 @@ class EntryLogController extends Controller
             'rfid_tag' => 'required|string',
         ]);
 
-        $student = Student::where('rfid_tag', $validated['rfid_tag'])->first();
+        $student = Student::notArchived()->where('rfid_tag', $validated['rfid_tag'])->first();
 
         if (! $student) {
             return response()->json(['error' => 'Invalid RFID tag'], 404);

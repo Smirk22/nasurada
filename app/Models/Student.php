@@ -21,8 +21,11 @@ class Student extends Model
         'section',
         'phone_number',
         'rfid_tag',
+        'archived_rfid_tag',
         'photo',
+        'photo_hash',
         'status',
+        'archived_at',
         'school_year',
         'enrollment_confirmed',
         'card_type',
@@ -34,7 +37,23 @@ class Student extends Model
         return [
             'enrollment_confirmed' => 'boolean',
             'valid_until' => 'date',
+            'archived_at' => 'datetime',
         ];
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
+    public function scopeNotArchived($query)
+    {
+        return $query->whereNull('archived_at');
+    }
+
+    public function scopeArchived($query)
+    {
+        return $query->whereNotNull('archived_at');
     }
 
     // Helper attribute to get full name easily

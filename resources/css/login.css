@@ -450,16 +450,12 @@ body {
 }
 
 .auth-lockout-modal__timer {
-    margin: 0 0 16px;
+    margin: 0;
     color: var(--green-700);
     font-size: 1.35rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
-}
-
-.auth-lockout-modal__btn {
-    min-width: 120px;
 }
 
 .auth-button:focus-visible {

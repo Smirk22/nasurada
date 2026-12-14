@@ -326,7 +326,7 @@
                                                 Unregistered Tag
                                             @elseif($isDenied)
                                                 {{ $personName }}
-                                                <span class="badge text-bg-danger ms-1">{{ match ($log->reason) { 'enrollment_not_confirmed' => 'Not Confirmed', 'daily_limit_reached' => 'Tap Limit Reached', default => 'Not Enrolled' } }}</span>
+                                                <span class="badge text-bg-danger ms-1">{{ match ($log->reason) { 'enrollment_not_confirmed' => 'Not Confirmed', 'daily_limit_reached' => 'Tap Limit Reached', 'archived_student' => 'Archived Student', default => 'Not Enrolled' } }}</span>
                                             @elseif($isExpired)
                                                 {{ $personName }}
                                                 <span class="badge text-bg-warning text-dark ms-1">{{ $isVisitor ? 'Expired Visitor ID' : 'Expired Card' }}</span>

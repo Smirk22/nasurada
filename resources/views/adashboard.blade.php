@@ -123,17 +123,48 @@
                     <div class="flex flex-wrap justify-between items-start gap-3">
                         <div>
                             <h2 class="text-lg font-bold text-gray-800">Export Entry logs</h2>
-                            <p class="text-xs text-gray-500 mt-1">Download entry logs as an Excel-compatible CSV (.csv) file (optional date range).</p>
+                            <p class="text-xs text-gray-500 mt-1">Download entry logs as an Excel-compatible CSV (.csv) file. All filters are optional.</p>
                         </div>
                     </div>
                     <form method="GET" action="{{ route('admin.reports.entry-logs.export') }}" class="flex flex-wrap items-end gap-3">
-                        <div>
-                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">From</label>
-                            <input type="date" name="from" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        <div class="w-full sm:w-56">
+                            <label for="entry_logs_name" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Name</label>
+                            <input type="text" name="name" id="entry_logs_name" value="{{ request('name') }}"
+                                   placeholder="Student or visitor name"
+                                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                         </div>
                         <div>
-                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">To</label>
-                            <input type="date" name="to" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            <label for="entry_logs_year" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Year</label>
+                            <select name="year" id="entry_logs_year" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">All Years</option>
+                                @foreach([1, 2, 3, 4] as $year)
+                                    <option value="{{ $year }}" @selected((string) request('year') === (string) $year)>{{ $year }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label for="entry_logs_semester" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Semester</label>
+                            <select name="semester" id="entry_logs_semester" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">All Semesters</option>
+                                <option value="1st Semester" @selected(request('semester') === '1st Semester')>1st Semester</option>
+                                <option value="2nd Semester" @selected(request('semester') === '2nd Semester')>2nd Semester</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="entry_logs_type" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Type</label>
+                            <select name="type" id="entry_logs_type" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">All Types</option>
+                                <option value="student" @selected(request('type') === 'student')>Student</option>
+                                <option value="visitor" @selected(request('type') === 'visitor')>Visitor</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="entry_logs_from" class="block text-xs font-semibold text-gray-500 uppercase mb-1">From</label>
+                            <input type="date" name="from" id="entry_logs_from" value="{{ request('from') }}" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label for="entry_logs_to" class="block text-xs font-semibold text-gray-500 uppercase mb-1">To</label>
+                            <input type="date" name="to" id="entry_logs_to" value="{{ request('to') }}" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
                         </div>
                         <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Entry Logs (CSV)</button>
                     </form>
@@ -629,6 +660,7 @@
         });
     </script>
 
+    @include('partials.auto-refresh')
     @include('partials.idle-logout')
 
 </body>
