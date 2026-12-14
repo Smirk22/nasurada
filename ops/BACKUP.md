@@ -46,7 +46,9 @@ schtasks /Run /TN "IETI SEVS Daily Backup"
 ### Option B — Laravel scheduler
 
 `routes/console.php` already schedules `backup:run` daily at 23:00. This only runs
-while the scheduler is running:
+while the scheduler is running. The normal **IETI SEVS** shortcut now starts it
+automatically through `ops\ensure-scheduler.vbs`, so you do not need to run this
+by hand:
 
 ```bat
 php artisan schedule:work

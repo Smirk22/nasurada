@@ -73,7 +73,8 @@ Double-click:
 C:\SEVS\nasurada\ops\start-sevs.bat
 ```
 
-This starts the server and opens the login page in your browser at:
+This starts the server, starts the Laravel scheduler in the background, and opens
+the login page in your browser at:
 
 ```text
 http://localhost:8000/login
@@ -108,3 +109,5 @@ See `ops\SERIAL-BRIDGE.md` for options and troubleshooting.
 ## 6. To stop the system
 
 Close the black "PHP Development Server" command window, or press `Ctrl + C` in it. Double-click `start-sevs.bat` again to start it later.
+
+The scheduler also runs in the background. It stops when the PC restarts, or you can end the `php.exe` process running `artisan schedule:work` in Task Manager. Its output is written to `storage\logs\scheduler.log`.

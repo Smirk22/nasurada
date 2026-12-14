@@ -50,6 +50,11 @@ If Not IsServerUp() Then
     WScript.Quit 1
 End If
 
+' Runs the nightly backup and the 10:00 PM auto-timeout while the system is
+' open. Starting it here means the scheduler no longer has to be started by
+' hand in a separate terminal.
+EnsureScheduler
+
 ' localhost is treated as a secure origin by Edge/Chrome, so no
 ' "Not secure" warning appears in the address bar on this PC.
 shell.Run localUrl, 1, False
@@ -73,6 +78,15 @@ End Sub
 Sub ApplyMigrations()
     On Error Resume Next
     shell.Run "cmd /c cd /d """ & baseDir & """ && php artisan migrate --force", 0, True
+    Err.Clear
+    On Error GoTo 0
+End Sub
+
+' Starts ops\ensure-scheduler.vbs hidden. That script checks for an existing
+' schedule:work process first, so repeat shortcut launches are safe.
+Sub EnsureScheduler()
+    On Error Resume Next
+    shell.Run "wscript.exe """ & baseDir & "\ops\ensure-scheduler.vbs""", 0, False
     Err.Clear
     On Error GoTo 0
 End Sub

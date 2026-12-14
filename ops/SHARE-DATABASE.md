@@ -45,8 +45,8 @@ normally the host.
 
 ### On the host (e.g. laptop)
 
-1. Keep using the normal **IETI SEVS** shortcut. It starts the server.
-   The launcher now detects a server that is bound to `127.0.0.1` only and
+1. Keep using the normal **IETI SEVS** shortcut. It starts the server and the
+   Laravel scheduler. The launcher now detects a server that is bound to `127.0.0.1` only and
    restarts it on `0.0.0.0`, so the PC can reach it.
 2. Allow other devices to connect. Run `ops\allow-lan-access.bat` **as
    Administrator** once. This opens TCP port 8000 for devices on the same
