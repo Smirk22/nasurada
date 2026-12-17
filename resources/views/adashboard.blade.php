@@ -273,10 +273,10 @@
                 <div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 class="text-lg font-bold text-gray-800">Summary Report</h2>
-                        <p class="text-xs text-gray-500 mt-1">Download an Excel-friendly CSV with clearly grouped account, student, RFID, and scan totals, plus the last 7 days of granted entries.</p>
+                        <p class="text-xs text-gray-500 mt-1">Download an Excel summary report of account, student, RFID, and scan totals, plus the last 7 days of granted entries.</p>
                     </div>
                     <form method="GET" action="{{ route('admin.reports.summary.export') }}">
-                        <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Reports (CSV)</button>
+                        <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Reports (Excel)</button>
                     </form>
                 </div>
                 </div>
@@ -486,6 +486,7 @@
                         (<span id="generateTempPasswordUsernameWrap" class="hidden">(<span id="generateTempPasswordUsername"></span>)</span>.
                     </p>
                     <p class="text-xs text-gray-500 mt-2">It will appear in the Temp Password column so you can copy and give it to the user. Any previous temporary password will be replaced.</p>
+                    <p class="text-xs font-semibold text-red-600 mt-2">The user's current password will stop working immediately. They must sign in with this temporary password and set a new one.</p>
                 </div>
             </div>
             <form id="generateTempPasswordForm" method="POST" class="flex justify-end space-x-2 mt-4">

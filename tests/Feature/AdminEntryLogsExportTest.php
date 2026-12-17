@@ -116,7 +116,7 @@ class AdminEntryLogsExportTest extends TestCase
             ->assertDontSee('id="entry_logs_to"', false)
             ->assertSee('Export Entry Logs (CSV)')
             ->assertSee(route('admin.reports.summary.export'), false)
-            ->assertSee('Export Reports (CSV)');
+            ->assertSee('Export Reports (Excel)');
     }
 
     public function test_admin_can_download_entry_logs_as_csv(): void
@@ -344,7 +344,7 @@ class AdminEntryLogsExportTest extends TestCase
         ]);
     }
 
-    public function test_admin_can_download_summary_report_as_csv(): void
+    public function test_admin_can_download_summary_report_as_excel(): void
     {
         $this->createLogs();
 
@@ -355,39 +355,33 @@ class AdminEntryLogsExportTest extends TestCase
 
         $disposition = (string) $response->headers->get('content-disposition');
         $this->assertStringContainsString('summary_report_', $disposition);
-        $this->assertStringContainsString('.csv', $disposition);
-        $this->assertStringContainsString('text/csv', (string) $response->headers->get('content-type'));
+        $this->assertStringContainsString('.xls', $disposition);
+        $this->assertStringContainsString('application/vnd.ms-excel', (string) $response->headers->get('content-type'));
 
         $content = $response->streamedContent();
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
-
-        $lines = array_values(array_filter(
-            preg_split('/\r\n|\r|\n/', $content) ?: [],
-            fn (string $line) => trim($line) !== ''
-        ));
-        $lines[0] = preg_replace('/^\xEF\xBB\xBF/', '', $lines[0]);
-        $rows = array_map(fn (string $line) => str_getcsv($line), $lines);
-
-        $this->assertSame(['IETI SEVS - SUMMARY REPORT'], $rows[0]);
-        $this->assertSame('Generated At', $rows[1][0]);
-        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $rows[1][1]);
-        $this->assertContains(['Account Summary'], $rows);
-        $this->assertContains(['Account Type', 'Count'], $rows);
-        $this->assertContains(['Total Users', '1'], $rows);
-        $this->assertContains(['Student RFID Registration'], $rows);
-        $this->assertContains(['Metric', 'Students'], $rows);
-        $this->assertContains(['Total Students', '2'], $rows);
-        $this->assertContains(['With Registered RFID', '0'], $rows);
-        $this->assertContains(['Without Registered RFID', '2'], $rows);
-        $this->assertContains(['Scan Summary (All Time)'], $rows);
-        $this->assertContains(['Valid Scans (Granted)', '2'], $rows);
-        $this->assertContains(['Invalid Scans (Denied, Unknown or Expired)', '1'], $rows);
-        $this->assertContains(['Date', 'Granted Scans'], $rows);
-        $this->assertContains(['Status', 'Scans'], $rows);
-        $this->assertContains(['Granted', '0'], $rows);
-        $this->assertContains(['Denied', '0'], $rows);
-        $this->assertContains(['Total Scans', '0'], $rows);
-        $this->assertContains(['Invalid Scans (Denied, Unknown or Expired)', '0'], $rows);
+        $this->assertStringContainsString('<table border="1"><tbody>', $content);
+        $this->assertStringContainsString('IETI SEVS - SUMMARY REPORT', $content);
+        $this->assertStringContainsString('font-weight:bold;background-color:#e9f5ee;', $content);
+        $this->assertStringContainsString('<td>Generated At</td>', $content);
+        $this->assertMatchesRegularExpression('/<td>Generated At<\/td><td>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}<\/td>/', $content);
+        $this->assertStringContainsString('<tr><td colspan="3" style="font-weight:bold;background-color:#e9f5ee;">Account Summary</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Account Type</td><td>Count</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Total Users</td><td>1</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td colspan="3" style="font-weight:bold;background-color:#e9f5ee;">Student RFID Registration</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Metric</td><td>Students</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Total Students</td><td>2</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>With Registered RFID</td><td>0</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Without Registered RFID</td><td>2</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td colspan="3" style="font-weight:bold;background-color:#e9f5ee;">Scan Summary (All Time)</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Valid Scans (Granted)</td><td>2</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Invalid Scans (Denied, Unknown or Expired)</td><td>1</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Date</td><td>Granted Scans</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Status</td><td>Scans</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Granted</td><td>0</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Denied</td><td>0</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Total Scans</td><td>0</td></tr>', $content);
+        $this->assertStringContainsString('<tr><td>Invalid Scans (Denied, Unknown or Expired)</td><td>0</td></tr>', $content);
     }
 
     public function test_summary_report_is_recorded_in_the_activity_monitor(): void

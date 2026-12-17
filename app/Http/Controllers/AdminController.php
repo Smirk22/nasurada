@@ -584,9 +584,12 @@ class AdminController extends Controller
             'expired' => EntryLog::whereDate('date', today())->where('status', 'expired')->count(),
         ];
 
-        // Each section gets its own title and column headings so the file is
-        // readable when opened directly in Excel.
+        // Build the report rows the same way as the registrar's student
+        // reports export: single-cell rows are section headings, and the
+        // result is written as an Excel-compatible HTML table (.xls).
         $rows = [
+            ['IETI SEVS - SUMMARY REPORT'],
+            [],
             ['Generated At', $generatedAt->format('Y-m-d H:i:s')],
             [],
             ['Account Summary'],
@@ -634,13 +637,63 @@ class AdminController extends Controller
         $rows[] = ['Total Scans', array_sum($todayStatusCounts)];
         $rows[] = ['Invalid Scans (Denied, Unknown or Expired)', array_sum($todayStatusCounts) - $todayStatusCounts['granted']];
 
-        return $this->streamCsv(
-            'summary_report_'.$generatedAt->format('Ymd_His').'.csv',
-            ['IETI SEVS - SUMMARY REPORT'],
-            $rows,
+        ActivityLog::log(
             'Exported Summary Report',
-            'Downloaded the admin summary report as a CSV file.'
+            'Downloaded the admin summary report as an Excel file.'
         );
+
+        return $this->streamExcelReport(
+            'summary_report_'.$generatedAt->format('Ymd_His').'.xls',
+            $rows
+        );
+    }
+
+    /**
+     * Stream an Excel-compatible HTML table using the same layout as the
+     * registrar student reports export.
+     *
+     * @param  array<int, array<int, mixed>>  $rows
+     */
+    private function streamExcelReport(string $filename, array $rows): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($rows) {
+            $escape = static function (string|int|float|null $value): string {
+                return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
+            };
+
+            echo "\xEF\xBB\xBF"; // UTF-8 BOM for Excel
+            echo '<table border="1"><tbody>';
+
+            foreach ($rows as $row) {
+                if ($row === []) {
+                    echo '<tr><td colspan="3"></td></tr>';
+
+                    continue;
+                }
+
+                // A single-cell row is a section heading in the report.
+                if (count($row) === 1) {
+                    echo '<tr><td colspan="3" style="font-weight:bold;background-color:#e9f5ee;">'
+                        .$escape($row[0]).'</td></tr>';
+
+                    continue;
+                }
+
+                echo '<tr>';
+
+                foreach ($row as $cell) {
+                    echo '<td>'.$escape($cell).'</td>';
+                }
+
+                echo '</tr>';
+            }
+
+            echo '</tbody></table>';
+        }, $filename, [
+            'Content-Type' => 'application/vnd.ms-excel; charset=UTF-8',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**

@@ -8,6 +8,10 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 
@@ -36,35 +40,45 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        $credentials = $request->validate([
+        // Lockout is tracked per client (IP address), not per account, so a
+        // wrong username, password, or verification answer always counts.
+        $clientState = $this->loginLockoutState($request);
+
+        if ($clientState['locked_until'] && $clientState['locked_until'] > now()->getTimestamp()) {
+            $lockedUntil = Carbon::createFromTimestamp($clientState['locked_until']);
+            $user = User::where('email', (string) $request->input('email'))->first();
+            $message = $this->lockoutMessage($lockedUntil);
+            $this->logFailedLogin($request, $user, $message);
+
+            return $this->lockoutRedirect($request, $user, $message);
+        }
+
+        $validator = Validator::make($request->all(), [
             'email' => ['required', 'email'],
             'password' => ['required'],
             'captcha' => ['required'],
         ]);
 
+        if ($validator->fails()) {
+            // Malformed entries (e.g. a username that is not an email) count
+            // toward the lockout too, so they cannot be used to keep probing.
+            $this->recordFailedLoginAttempt($request, null);
+
+            return back()->withErrors($validator)->onlyInput('email');
+        }
+
+        $credentials = $validator->validated();
         $remember = $request->boolean('remember');
         $user = User::where('email', $credentials['email'])->first();
 
-        if ($user) {
-            if ($user->must_reset_password) {
-                $this->logFailedLogin($request, $user, 'Account locked; password reset required.');
+        if ($user && $user->must_reset_password) {
+            $this->logFailedLogin($request, $user, 'Account locked; password reset required.');
 
-                return $this->lockoutRedirect(
-                    $request,
-                    $user,
-                    'This account is locked. Please contact the system administrator to reset your password.'
-                );
-            }
-
-            if ($user->locked_until && $user->locked_until->isFuture()) {
-                $this->logFailedLogin($request, $user, $this->lockoutMessage($user->locked_until));
-
-                return $this->lockoutRedirect(
-                    $request,
-                    $user,
-                    $this->lockoutMessage($user->locked_until)
-                );
-            }
+            return $this->lockoutRedirect(
+                $request,
+                $user,
+                'This account is locked. Please contact the system administrator to reset your password.'
+            );
         }
 
         $expected = $request->session()->pull('login.captcha');
@@ -85,26 +99,20 @@ class AuthController extends Controller
                 : 'The verification answer is incorrect.';
             $errorField = $captchaValid ? 'email' : 'captcha';
 
-            if ($user) {
-                $this->registerFailedLoginAttempt($user);
-                $user->refresh();
+            $result = $this->recordFailedLoginAttempt($request, $user);
 
-                if ($user->must_reset_password) {
-                    $message = 'Too many failed attempts. This account is locked. Please contact the system administrator to reset your password.';
-                    $this->logFailedLogin($request, $user, 'Account locked after repeated failed attempts.');
+            if ($result['temporary_issued']) {
+                $message = 'Too many failed attempts. Your old password is no longer accepted. Sign in with the temporary password from the administrator.';
+                $this->logFailedLogin($request, $user, 'Account locked after 10 failed attempts; temporary password issued.');
 
-                    return $this->lockoutRedirect($request, $user, $message);
-                }
+                return $this->lockoutRedirect($request, $user, $message);
+            }
 
-                if ($user->locked_until && $user->locked_until->isFuture()) {
-                    $this->logFailedLogin($request, $user, $this->lockoutMessage($user->locked_until));
+            if ($result['locked_until']) {
+                $lockMessage = $this->lockoutMessage($result['locked_until']);
+                $this->logFailedLogin($request, $user, $lockMessage);
 
-                    return $this->lockoutRedirect(
-                        $request,
-                        $user,
-                        $this->lockoutMessage($user->locked_until)
-                    );
-                }
+                return $this->lockoutRedirect($request, $user, $lockMessage);
             }
 
             $this->logFailedLogin($request, $user, $message);
@@ -121,6 +129,7 @@ class AuthController extends Controller
             'locked_until' => null,
         ])->save();
 
+        Cache::forget($this->loginThrottleKey($request));
         $request->session()->forget('login.lockout_email');
 
         Auth::login($user, $remember);
@@ -257,27 +266,84 @@ class AuthController extends Controller
         );
     }
 
-    private function registerFailedLoginAttempt(User $user): void
+    private function loginThrottleKey(Request $request): string
     {
-        $attempts = (int) $user->failed_login_attempts + 1;
-        $updates = ['failed_login_attempts' => $attempts];
+        return 'login-lockout:'.sha1((string) $request->ip());
+    }
+
+    /**
+     * @return array{attempts: int, locked_until: int|null}
+     */
+    private function loginLockoutState(Request $request): array
+    {
+        $state = Cache::get($this->loginThrottleKey($request));
+
+        return [
+            'attempts' => is_array($state) ? (int) ($state['attempts'] ?? 0) : 0,
+            'locked_until' => is_array($state) && ! empty($state['locked_until'])
+                ? (int) $state['locked_until']
+                : null,
+        ];
+    }
+
+    /**
+     * Records one failed sign-in for this client. Wrong username/email,
+     * password, and verification answer all count the same, whether or not
+     * the email belongs to an existing account.
+     *
+     * @return array{temporary_issued: bool, locked_until: CarbonInterface|null}
+     */
+    private function recordFailedLoginAttempt(Request $request, ?User $user): array
+    {
+        $key = $this->loginThrottleKey($request);
+        $state = $this->loginLockoutState($request);
+        $attempts = $state['attempts'] + 1;
+        $lockedUntil = null;
+        $temporaryIssued = false;
 
         if ($attempts === 3) {
-            $updates['locked_until'] = now()->addSeconds(30);
+            $lockedUntil = now()->addSeconds(30);
         } elseif ($attempts === 8) {
-            $updates['locked_until'] = now()->addMinute();
+            $lockedUntil = now()->addMinute();
         } elseif ($attempts >= 10) {
-            $updates['locked_until'] = now()->addHour();
-            $updates['must_reset_password'] = true;
-            $updates['temporary_password'] = null;
+            if ($user && blank($user->temporary_password)) {
+                // Only the 10th failed attempt locks the old password out. A
+                // temporary password is issued instead; the user signs in with
+                // it and is then forced to choose a new password. The client
+                // counter resets so the temporary password can be used.
+                $temporaryPassword = Str::password(16);
+
+                $user->forceFill([
+                    'password' => Hash::make($temporaryPassword),
+                    'temporary_password' => $temporaryPassword,
+                    'must_reset_password' => false,
+                    'locked_until' => null,
+                    'failed_login_attempts' => 0,
+                ])->save();
+
+                $temporaryIssued = true;
+                $attempts = 0;
+            } else {
+                // Unknown account or a temporary password is already pending:
+                // keep throttling further wrong guesses.
+                $lockedUntil = now()->addHour();
+            }
         }
 
-        $user->forceFill($updates)->save();
+        Cache::forever($key, [
+            'attempts' => $attempts,
+            'locked_until' => $lockedUntil?->getTimestamp(),
+        ]);
+
+        return [
+            'temporary_issued' => $temporaryIssued,
+            'locked_until' => $lockedUntil,
+        ];
     }
 
     private function lockoutMessage(CarbonInterface $lockedUntil): string
     {
-        $seconds = max(1, $lockedUntil->getTimestamp() - time());
+        $seconds = max(1, $lockedUntil->getTimestamp() - now()->getTimestamp());
 
         if ($seconds >= 3600) {
             $hours = (int) ceil($seconds / 3600);
@@ -299,7 +365,26 @@ class AuthController extends Controller
      */
     private function resolveLoginLockout(Request $request): array
     {
-        // Only surface lockout UI for the account that just failed — other accounts can still sign in.
+        $state = $this->loginLockoutState($request);
+
+        // The timed lockout belongs to this client (IP), so it shows no matter
+        // which email or username was typed.
+        if ($state['locked_until'] && $state['locked_until'] > now()->getTimestamp()) {
+            $lockedUntil = Carbon::createFromTimestamp($state['locked_until']);
+
+            $email = old('email');
+            if (! is_string($email) || $email === '') {
+                $email = $request->session()->get('login.lockout_email');
+            }
+
+            return [
+                'until' => $lockedUntil->getTimestamp(),
+                'admin' => false,
+                'message' => $this->lockoutMessage($lockedUntil),
+                'email' => is_string($email) && $email !== '' ? $email : null,
+            ];
+        }
+
         $email = old('email');
 
         if (! is_string($email) || $email === '') {
@@ -323,23 +408,22 @@ class AuthController extends Controller
             ];
         }
 
-        if ($user->locked_until && $user->locked_until->isFuture()) {
-            return [
-                'until' => $user->locked_until->getTimestamp(),
-                'admin' => false,
-                'message' => $this->lockoutMessage($user->locked_until),
-                'email' => $user->email,
-            ];
-        }
-
         $request->session()->forget('login.lockout_email');
 
         return ['until' => null, 'admin' => false, 'message' => null, 'email' => null];
     }
 
-    private function lockoutRedirect(Request $request, User $user, string $message)
+    private function lockoutRedirect(Request $request, ?User $user, string $message)
     {
-        $request->session()->put('login.lockout_email', $user->email);
+        $email = $user?->email ?? $request->input('email', '');
+
+        if (! is_string($email)) {
+            $email = '';
+        }
+
+        if ($email !== '') {
+            $request->session()->put('login.lockout_email', $email);
+        }
 
         return back()->withErrors([
             'email' => $message,

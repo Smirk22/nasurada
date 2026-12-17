@@ -457,6 +457,7 @@
     <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
         <h3 class="text-lg font-bold text-gray-800">Generate temporary password?</h3>
         <p class="text-sm text-gray-600 mt-2">A new strong temporary password will be created for <strong id="saTempPasswordEmail"></strong>. The user will be asked to set a new password on their next login.</p>
+        <p class="text-xs font-semibold text-red-600 mt-2">The user's current password will stop working immediately. They must sign in with this temporary password and set a new one.</p>
         <form id="saTempPasswordForm" method="POST" class="flex justify-end space-x-2 mt-5">
             @csrf
             <button type="button" onclick="closeSaModal('saTempPasswordModal')" class="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg">Cancel</button>
