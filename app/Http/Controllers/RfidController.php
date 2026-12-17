@@ -6,7 +6,7 @@ use App\Models\EntryLog;
 use App\Models\Student;
 use App\Models\StudentTemporaryPass;
 use App\Models\Visitor;
-use App\Services\UniSmsService;
+use App\Services\GsmSmsService;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
@@ -26,21 +26,17 @@ class RfidController extends Controller
 
     private const CONTEXT_VISITOR = 'visitor';
 
-    public function __construct(private readonly UniSmsService $uniSms) {}
+    public function __construct(private readonly GsmSmsService $gsmSms) {}
 
     public function store(Request $request): JsonResponse
     {
         $request->validate([
             'uid' => 'required|string|max:32',
-            // Devices with their own GSM modem send "gsm" so Laravel hands back
-            // the recipient/message instead of calling the UniSMS API itself.
-            'sms_channel' => 'sometimes|string|in:api,gsm',
             // Lets a device retry the same tap over Ethernet without logging it twice.
             'scan_id' => 'sometimes|string|max:64',
         ]);
 
         $uid = strtoupper(preg_replace('/\s+/', '', $request->uid));
-        $smsChannel = $request->input('sms_channel', 'api');
 
         if ($request->filled('scan_id')) {
             $cached = $this->cachedScanResponse($request);
@@ -175,17 +171,9 @@ class RfidController extends Controller
         $sms = null;
 
         if ($action === 'time_in') {
-            if ($smsChannel === 'gsm') {
-                $sms = $this->uniSms->buildDeviceEntryNotification($student);
-            } else {
-                $this->uniSms->sendEntryNotification($student);
-            }
+            $sms = $this->gsmSms->queueEntryNotification($student);
         } elseif ($action === 'time_out') {
-            if ($smsChannel === 'gsm') {
-                $sms = $this->uniSms->buildDeviceExitNotification($student);
-            } else {
-                $this->uniSms->sendExitNotification($student);
-            }
+            $sms = $this->gsmSms->queueExitNotification($student);
         }
 
         $response = [
@@ -193,11 +181,8 @@ class RfidController extends Controller
             'action' => $action,
             'student' => $student->first_name.' '.$student->last_name,
             'beep' => false,
+            'sms' => $sms,
         ];
-
-        if ($smsChannel === 'gsm') {
-            $response['sms'] = $sms;
-        }
 
         return $this->rememberScanResponse($request, response()->json($response));
     }

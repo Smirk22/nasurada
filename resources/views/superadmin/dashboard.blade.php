@@ -12,6 +12,7 @@
         .inner-scroll { scrollbar-width: thin; }
         .inner-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
         .inner-scroll::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 9999px; }
+        .sa-tab-link.is-active { background: #ffffff; color: #064e29; font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
     </style>
 </head>
 <body class="bg-gray-100 font-sans">
@@ -46,14 +47,7 @@
                 </div>
             @endif
 
-            <!-- Tabs -->
-            <div class="flex flex-wrap gap-2 shrink-0">
-                @foreach(['overview' => 'Overview', 'accounts' => 'Accounts', 'activity' => 'Audit Log', 'access' => 'Access Logs', 'backups' => 'Backups', 'settings' => 'Settings'] as $key => $label)
-                    <a href="#{{ $key }}" data-sa-tab="{{ $key }}" class="px-4 py-2 rounded-lg text-sm font-semibold transition bg-white text-gray-600 hover:bg-gray-200 border border-gray-200">
-                        {{ $label }}
-                    </a>
-                @endforeach
-            </div>
+            <!-- Tabs moved to the sidebar under Control Center -->
 
             <!-- Overview -->
             <section id="tab-overview" class="flex flex-col gap-4">
@@ -196,6 +190,228 @@
                                 @endforeach
                             </tbody>
                         </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Load History -->
+            <section id="tab-loads" class="hidden flex-col gap-4">
+                <div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-4">
+                    <div class="flex flex-wrap justify-between items-start gap-3">
+                        <div>
+                            <h2 class="text-lg font-bold text-gray-800">SIM Card Load History</h2>
+                            <p class="text-xs text-gray-500">Record and review every load made for the GSM module's SIM card: when it was loaded, how much, and which carrier.</p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{{ $simLoadTotals['count'] }} load{{ $simLoadTotals['count'] === 1 ? '' : 's' }}</span>
+                            <span class="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">Total ₱{{ number_format($simLoadTotals['amount'], 2) }}</span>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ route('superadmin.loads.store') }}" class="rounded-xl border border-gray-100 bg-gray-50 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                        @csrf
+                        <div>
+                            <label for="load_loaded_at" class="block text-xs font-semibold text-gray-600 uppercase mb-1">When Loaded</label>
+                            <input type="datetime-local" id="load_loaded_at" name="loaded_at" required value="{{ old('loaded_at', now()->format('Y-m-d\TH:i')) }}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label for="load_carrier" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Carrier</label>
+                            <select id="load_carrier" name="carrier" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">Select carrier</option>
+                                @foreach($simCarriers as $carrier)
+                                    <option value="{{ $carrier }}" @selected(old('carrier') === $carrier)>{{ $carrier }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label for="load_amount" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Load Amount (₱)</label>
+                            <input type="number" id="load_amount" name="amount" required min="1" step="0.01" inputmode="decimal" placeholder="e.g., 100" value="{{ old('amount') }}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label for="load_description" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Load / Promo <span class="font-normal normal-case text-gray-400">(optional)</span></label>
+                            <input type="text" id="load_description" name="description" maxlength="255" placeholder="e.g., Regular load, Magic Data" value="{{ old('description') }}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <button type="submit" class="w-full px-4 py-2 bg-ieti-green hover:bg-green-800 text-white rounded-lg text-sm font-semibold">Save Load Record</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-3">
+                    <div>
+                        <h3 class="text-base font-bold text-gray-800">Load History</h3>
+                        <p class="text-xs text-gray-500">Newest loads are listed first. Showing up to 100 recent records.</p>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-gray-50">
+                                <tr class="border-b border-gray-100 text-xs text-gray-500 uppercase font-semibold">
+                                    <th class="p-3">Date &amp; Time Loaded</th>
+                                    <th class="p-3">Carrier</th>
+                                    <th class="p-3">Load Amount</th>
+                                    <th class="p-3">Load / Promo</th>
+                                    <th class="p-3">Recorded By</th>
+                                    <th class="p-3 text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 text-sm">
+                                @forelse($simLoads as $simLoad)
+                                    @php($carrierClass = match($simLoad->carrier) {
+                                        'Globe' => 'bg-blue-100 text-blue-800',
+                                        'Smart' => 'bg-red-100 text-red-800',
+                                        'DITO' => 'bg-yellow-100 text-yellow-800',
+                                        'TNT' => 'bg-orange-100 text-orange-800',
+                                        'GOMO' => 'bg-purple-100 text-purple-800',
+                                        default => 'bg-gray-100 text-gray-700',
+                                    })
+                                    <tr class="hover:bg-gray-50 transition">
+                                        <td class="p-3 text-gray-700">{{ $simLoad->loaded_at?->format('M j, Y g:i A') }}</td>
+                                        <td class="p-3">
+                                            <span class="px-2 py-1 text-xs font-semibold rounded-full {{ $carrierClass }}">{{ $simLoad->carrier }}</span>
+                                        </td>
+                                        <td class="p-3 font-semibold text-gray-800">₱{{ number_format((float) $simLoad->amount, 2) }}</td>
+                                        <td class="p-3 text-gray-600">{{ $simLoad->description ?: '—' }}</td>
+                                        <td class="p-3 text-xs text-gray-500">{{ $simLoad->recorded_by ?: '—' }}</td>
+                                        <td class="p-3 text-center">
+                                            <form action="{{ route('superadmin.loads.destroy', $simLoad) }}" method="POST" class="inline" onsubmit="return confirm('Delete this load record?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="text-red-600 hover:text-red-800 text-xs font-semibold">Delete</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" class="p-6 text-center text-sm text-gray-400">No SIM load records yet. Add the first load above.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SMS Logs -->
+            <section id="tab-sms-logs" class="hidden flex-col gap-4">
+                @php($smsExportQuery = array_filter([
+                    'sms_q' => $smsFilters['q'],
+                    'sms_status' => $smsFilters['status'],
+                    'sms_event' => $smsFilters['event'],
+                    'sms_channel' => $smsFilters['channel'],
+                    'sms_from' => $smsFilters['from'],
+                    'sms_to' => $smsFilters['to'],
+                ], fn ($value) => $value !== ''))
+                <div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-4">
+                    <div class="flex flex-wrap justify-between items-start gap-3">
+                        <div>
+                            <h2 class="text-lg font-bold text-gray-800">SMS Logs</h2>
+                            <p class="text-xs text-gray-500">Every parent notification queued or sent through the GSM modem. Resending queues the message for the modem's next check-in.</p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <span class="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">{{ $smsTotals['total'] }} total</span>
+                            <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">{{ $smsTotals['sent'] }} sent</span>
+                            <span class="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">{{ $smsTotals['queued'] }} queued</span>
+                            <span class="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">{{ $smsTotals['failed'] }} failed</span>
+                        </div>
+                    </div>
+
+                    <form method="GET" action="{{ route('superadmin.dashboard') }}#sms-logs" class="flex flex-wrap items-end gap-3">
+                        <div class="flex-1 min-w-[200px]">
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Search</label>
+                            <input type="text" name="sms_q" value="{{ $smsFilters['q'] }}" placeholder="Student, number, or message" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Status</label>
+                            <select name="sms_status" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">All statuses</option>
+                                @foreach(['queued' => 'Queued', 'sent' => 'Sent', 'failed' => 'Failed'] as $value => $label)
+                                    <option value="{{ $value }}" @selected($smsFilters['status'] === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Event</label>
+                            <select name="sms_event" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">All events</option>
+                                @foreach(['entry' => 'Entry', 'exit' => 'Exit'] as $value => $label)
+                                    <option value="{{ $value }}" @selected($smsFilters['event'] === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Channel</label>
+                            <select name="sms_channel" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <option value="">All channels</option>
+                                @foreach(['gsm' => 'GSM', 'api' => 'API (old)'] as $value => $label)
+                                    <option value="{{ $value }}" @selected($smsFilters['channel'] === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">From</label>
+                            <input type="date" name="sms_from" value="{{ $smsFilters['from'] }}" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">To</label>
+                            <input type="date" name="sms_to" value="{{ $smsFilters['to'] }}" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Filter</button>
+                        @if(array_filter($smsFilters, fn ($value) => $value !== '') !== [])
+                            <a href="{{ route('superadmin.dashboard') }}#sms-logs" class="px-3 py-2 text-sm text-gray-500 hover:underline">Clear</a>
+                        @endif
+                        <a href="{{ route('superadmin.sms-logs.export', $smsExportQuery) }}" class="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-50">Export SMS Logs (Excel)</a>
+                    </form>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-gray-50">
+                                <tr class="border-b border-gray-100 text-xs text-gray-500 uppercase font-semibold">
+                                    <th class="p-3">Date &amp; Time</th>
+                                    <th class="p-3">Student</th>
+                                    <th class="p-3">Recipient</th>
+                                    <th class="p-3">Event</th>
+                                    <th class="p-3">Channel</th>
+                                    <th class="p-3">Status</th>
+                                    <th class="p-3">Message</th>
+                                    <th class="p-3 text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 text-sm">
+                                @forelse($smsLogs as $sms)
+                                    @php($smsStatus = $sms->status ?: 'sent')
+                                    <tr class="hover:bg-gray-50 transition align-top">
+                                        <td class="p-3 text-xs text-gray-600 whitespace-nowrap">{{ $sms->sent_at?->format('M j, Y g:i A') }}</td>
+                                        <td class="p-3 text-gray-700">{{ $sms->student ? trim($sms->student->first_name.' '.$sms->student->last_name) : '—' }}</td>
+                                        <td class="p-3 font-mono text-xs text-gray-600">{{ $sms->recipient }}</td>
+                                        <td class="p-3 text-gray-600">{{ $sms->event ? ucfirst($sms->event) : '—' }}</td>
+                                        <td class="p-3 text-xs font-semibold uppercase text-gray-500">{{ $sms->channel ?: '—' }}</td>
+                                        <td class="p-3">
+                                            <span class="px-2 py-1 text-xs font-semibold rounded-full {{ $smsStatus === 'sent' ? 'bg-emerald-100 text-emerald-800' : ($smsStatus === 'failed' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800') }}">{{ ucfirst($smsStatus) }}</span>
+                                        </td>
+                                        <td class="p-3 text-xs text-gray-600 max-w-[20rem] whitespace-normal break-words">
+                                            {{ $sms->message }}
+                                            @if($sms->error)
+                                                <div class="text-red-600 mt-1">{{ $sms->error }}</div>
+                                            @endif
+                                        </td>
+                                        <td class="p-3 text-center">
+                                            <form action="{{ route('superadmin.sms-logs.resend', $sms) }}" method="POST" class="inline" onsubmit="return confirm('Queue this SMS for resending through the GSM modem?');">
+                                                @csrf
+                                                <button type="submit" class="text-blue-600 hover:text-blue-800 text-xs font-semibold">Resend</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="8" class="p-6 text-center text-sm text-gray-400">No SMS logs match these filters.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="flex justify-center pt-3 border-t border-gray-100">
+                        {{ $smsLogs->onEachSide(1)->links() }}
                     </div>
                 </div>
             </section>
@@ -514,19 +730,21 @@
 
 <script>
     // Tab handling (kept in sync with the URL hash)
-    const saTabs = ['overview', 'accounts', 'activity', 'access', 'backups', 'settings'];
+    const saTabs = ['overview', 'accounts', 'loads', 'sms-logs', 'activity', 'access', 'backups', 'settings'];
 
     function activateSaTab(name) {
         const active = saTabs.includes(name) ? name : 'overview';
         saTabs.forEach(function (tab) {
             const section = document.getElementById('tab-' + tab);
-            const link = document.querySelector('[data-sa-tab="' + tab + '"]');
             if (section) section.classList.toggle('hidden', tab !== active);
-            if (link) {
-                link.classList.toggle('bg-ieti-green', tab === active);
-                link.classList.toggle('text-white', tab === active);
-                link.classList.toggle('bg-white', tab !== active);
-                link.classList.toggle('text-gray-600', tab !== active);
+        });
+        document.querySelectorAll('[data-sa-tab]').forEach(function (link) {
+            const isActive = link.getAttribute('data-sa-tab') === active;
+            link.classList.toggle('is-active', isActive);
+            if (isActive) {
+                link.setAttribute('aria-current', 'page');
+            } else {
+                link.removeAttribute('aria-current');
             }
         });
     }

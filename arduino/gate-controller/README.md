@@ -18,9 +18,9 @@ If the Laravel PC is moved or gets a new LAN IP, update `SERVER_HOST` (and `SERV
 ## What happens on every tap
 
 1. The RC522 UID is read and posted to Laravel as JSON.
-2. Laravel checks enrollment, validity, and the entry log, then answers with a `beep` flag and (for a valid **time-in**) an SMS payload.
+2. Laravel checks enrollment, validity, and the entry log, then answers with a `beep` flag and an `sms` payload for a valid **time-in** or **time-out** (when the student has a phone number).
 3. The buzzer sounds **only** when `beep` is `true` (rejected/unknown card), or twice when Laravel cannot be reached at all.
-4. If the answer contains `sms`, the A7670C sends that exact text to the student's phone number. Laravel does **not** call the UniSMS API for these device scans.
+4. If the answer contains `sms`, the A7670C sends that text to the student's phone number and reports the delivery status back to Laravel. SMS only goes through the GSM modem; there is no UniSMS API integration.
 5. Ethernet is tried first. If the cable is unplugged or the request fails, the sketch retries over Wi-Fi. `scan_id` is sent so a retry cannot toggle the entry twice.
 
 Laravel request:
@@ -39,6 +39,7 @@ Content-Type: application/json
   "student": "Ana Reyes",
   "beep": false,
   "sms": {
+    "log_id": 45,
     "student_id": 12,
     "phone": "+639171234567",
     "to": "+639171234567",
@@ -48,6 +49,23 @@ Content-Type: application/json
 ```
 
 Rejected scans answer `4xx` with `"beep": true` and no `sms`, so the modem never texts anyone for an invalid card.
+
+## GSM health, SMS status, outbox and automatic SIM load
+
+While idle, the sketch also talks to these Laravel endpoints (in USB Serial mode the PC bridge relays the serial lines; in network mode the Arduino posts them directly):
+
+| Purpose | Endpoint | Arduino serial line |
+|---|---|---|
+| SMS delivery status | `POST /api/gsm/sms-status` | `GSM:/api/gsm/sms-status:{...}` |
+| Modem/SIM health report | `POST /api/gsm/status` | `GSM:/api/gsm/status:{...}` |
+| Automatic SIM load record | `POST /api/gsm/load` | `GSM:/api/gsm/load:{...}` |
+| Poll resent SMS queue | `GET /api/gsm/outbox` | `GSMPOLL` → bridge replies `SENDSMS:<id>\|<to>\|<message>` |
+
+- **Health report (every 60 seconds):** `modem_ready`, `sim_status` (`AT+CPIN?`), `signal` (`AT+CSQ`, 0–31 or 99 unknown), `carrier` and, when available, `balance`. These feed the **GSM Module Health** panel in the Super Admin dashboard. Set `GSM_CARRIER_NAME` at the top of the sketch to the SIM's carrier (`Globe`, `Smart`, `DITO`, `TNT`, or `GOMO`).
+- **Automatic SIM load:** the sketch reads unread carrier SMS (`AT+CMGL="REC UNREAD"`); when a load-confirmation message is detected (e.g. contains "load" and an amount like `P100`), it posts the amount, carrier, message text and a stable reference to `/api/gsm/load`, which adds the row to the **Load History** tab automatically.
+- **Balance:** optional USSD query (`GSM_BALANCE_USSD`, disabled by default via `GSM_BALANCE_QUERY_ENABLED = false`). Balance messages read from the carrier SMS also update the reported balance.
+- **Resent SMS:** the Super Admin **SMS Logs** tab can queue a resend. The sketch polls the outbox every 20 seconds and sends anything waiting.
+- **Delivery status:** after every SMS, the sketch reports `sent` or `failed` for its `log_id`, so the SMS Logs tab shows the real status.
 
 ## Wiring
 
@@ -95,10 +113,9 @@ Notes:
 ## Laravel requirements
 
 - Students need a `phone_number` and a current RFID tag in the registrar page. Laravel normalizes numbers like `09171234567` to `+639171234567` before handing them to the modem.
-- The gate sketch sends `sms_channel=gsm`, so Laravel returns the SMS payload instead of calling the UniSMS API.
-- A first tap of the day is a `time_in` and produces an SMS. The next tap is a `time_out` and produces no SMS.
+- SMS is sent only through the gate controller's GSM modem (the UniSMS API was removed). Laravel always returns the SMS payload on valid time-in/time-out scans.
+- A first tap of the day is a `time_in` and produces an entry SMS. The next tap is a `time_out` and produces an exit SMS.
 - Unenrolled/expired/unknown cards are logged as denied entries and make the buzzer beep twice.
-- The existing UniSMS API flow is unchanged for callers that omit `sms_channel` (browser/tests).
 
 ## Troubleshooting
 

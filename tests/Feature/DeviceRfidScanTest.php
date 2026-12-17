@@ -3,8 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\EntryLog;
+use App\Models\SentMessage;
 use App\Models\Student;
-use App\Services\UniSmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -31,12 +31,9 @@ class DeviceRfidScanTest extends TestCase
         ], $overrides));
     }
 
-    public function test_gsm_channel_returns_the_sms_payload_without_calling_unisms(): void
+    public function test_scan_returns_the_sms_payload_and_logs_it_for_the_gsm_modem(): void
     {
         $student = $this->student();
-
-        $uniSms = new RecordingUniSmsService;
-        $this->app->instance(UniSmsService::class, $uniSms);
 
         $response = $this->postJson('/api/rfid-scan', [
             'uid' => ' device1 ',
@@ -52,8 +49,28 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('sms.student_id', $student->id);
 
         $this->assertStringContainsString('Ana', $response->json('sms.message'));
-        $this->assertSame(0, $uniSms->apiEntrySends);
-        $this->assertDatabaseCount('sms_logs', 0);
+
+        $log = SentMessage::sole();
+        $this->assertSame($log->id, $response->json('sms.log_id'));
+        $this->assertSame('+639171234567', $log->recipient);
+        $this->assertSame(SentMessage::CHANNEL_GSM, $log->channel);
+        $this->assertSame(SentMessage::STATUS_QUEUED, $log->status);
+        $this->assertSame(SentMessage::EVENT_ENTRY, $log->event);
+        $this->assertNotNull($log->dispatched_at);
+        $this->assertSame($response->json('sms.message'), $log->message);
+    }
+
+    public function test_scan_without_sms_channel_also_returns_the_gsm_sms_payload(): void
+    {
+        $this->student();
+
+        $response = $this->postJson('/api/rfid-scan', ['uid' => 'DEVICE1'])
+            ->assertOk()
+            ->assertJsonPath('beep', false)
+            ->assertJsonPath('sms.to', '+639171234567');
+
+        $this->assertNotNull($response->json('sms.log_id'));
+        $this->assertDatabaseCount('sms_logs', 1);
     }
 
     public function test_unknown_card_tells_the_device_to_beep(): void
@@ -72,6 +89,8 @@ class DeviceRfidScanTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('reason', 'enrollment_not_confirmed')
             ->assertJsonPath('beep', true);
+
+        $this->assertDatabaseCount('sms_logs', 0);
     }
 
     public function test_time_out_scan_returns_an_exit_sms_payload(): void
@@ -91,6 +110,10 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('sms.student_id', $student->id);
 
         $this->assertStringContainsString('Exit recorded', $response->json('sms.message'));
+
+        $exitLog = SentMessage::where('event', SentMessage::EVENT_EXIT)->sole();
+        $this->assertSame($exitLog->id, $response->json('sms.log_id'));
+        $this->assertSame(SentMessage::STATUS_QUEUED, $exitLog->status);
     }
 
     public function test_valid_card_is_limited_to_one_time_in_and_one_time_out_per_day(): void
@@ -134,42 +157,7 @@ class DeviceRfidScanTest extends TestCase
         $this->assertCount(1, EntryLog::ephemeralScans());
     }
 
-    public function test_default_channel_still_uses_the_unisms_api(): void
-    {
-        $this->student();
-
-        $uniSms = new RecordingUniSmsService;
-        $this->app->instance(UniSmsService::class, $uniSms);
-
-        $this->postJson('/api/rfid-scan', ['uid' => 'DEVICE1'])
-            ->assertOk()
-            ->assertJsonPath('beep', false)
-            ->assertJsonMissingPath('sms');
-
-        $this->assertSame(1, $uniSms->apiEntrySends);
-        $this->assertSame(0, $uniSms->apiExitSends);
-    }
-
-    public function test_api_channel_sends_an_exit_sms_on_time_out(): void
-    {
-        $this->student();
-
-        $uniSms = new RecordingUniSmsService;
-        $this->app->instance(UniSmsService::class, $uniSms);
-
-        $this->postJson('/api/rfid-scan', ['uid' => 'DEVICE1'])
-            ->assertOk()
-            ->assertJsonPath('action', 'time_in');
-
-        $this->postJson('/api/rfid-scan', ['uid' => 'DEVICE1'])
-            ->assertOk()
-            ->assertJsonPath('action', 'time_out');
-
-        $this->assertSame(1, $uniSms->apiEntrySends);
-        $this->assertSame(1, $uniSms->apiExitSends);
-    }
-
-    public function test_a_retried_scan_id_replays_the_first_decision(): void
+    public function test_a_retried_scan_id_replays_the_first_decision_without_duplicating_sms(): void
     {
         $this->student();
 
@@ -187,34 +175,8 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('action', 'time_in')
             ->assertJsonPath('beep', false);
 
+        $this->assertSame($first->json('sms.log_id'), $second->json('sms.log_id'));
         $this->assertDatabaseCount('entry_logs', 1);
-    }
-
-    public function test_invalid_sms_channel_is_rejected(): void
-    {
-        $this->postJson('/api/rfid-scan', ['uid' => 'DEVICE1', 'sms_channel' => 'carrier-pigeon'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('sms_channel');
-    }
-}
-
-class RecordingUniSmsService extends UniSmsService
-{
-    public int $apiEntrySends = 0;
-
-    public int $apiExitSends = 0;
-
-    public function sendEntryNotification(Student $student): bool
-    {
-        $this->apiEntrySends++;
-
-        return true;
-    }
-
-    public function sendExitNotification(Student $student): bool
-    {
-        $this->apiExitSends++;
-
-        return true;
+        $this->assertDatabaseCount('sms_logs', 1);
     }
 }

@@ -69,6 +69,13 @@ Route::middleware(['auth', 'role:SuperAdmin'])->prefix('superadmin')->name('supe
     Route::post('/users/{user}/temporary-password', [SuperAdminController::class, 'generateTemporaryPassword'])->name('users.temporary-password');
     Route::delete('/users/{user}', [SuperAdminController::class, 'destroyUser'])->name('users.destroy');
 
+    Route::post('/loads', [SuperAdminController::class, 'storeSimLoad'])->name('loads.store');
+    Route::delete('/loads/{simLoad}', [SuperAdminController::class, 'destroySimLoad'])->name('loads.destroy');
+
+    Route::post('/gsm/low-balance-threshold', [SuperAdminController::class, 'updateGsmThreshold'])->name('gsm.threshold');
+    Route::get('/sms-logs/export', [SuperAdminController::class, 'exportSmsLogs'])->name('sms-logs.export');
+    Route::post('/sms-logs/{sentMessage}/resend', [SuperAdminController::class, 'resendSmsLog'])->name('sms-logs.resend');
+
     // Database backups (Super Admin only)
     Route::post('/backups', [BackupController::class, 'store'])->name('backups.store');
     Route::get('/backups/{file}', [BackupController::class, 'download'])

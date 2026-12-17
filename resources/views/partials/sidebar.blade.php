@@ -1,6 +1,7 @@
 @php($userRole = auth()->user()->role)
 @php($isAdminLike = in_array($userRole, ['Admin', 'SuperAdmin'], true))
 @php($onAdminDashboard = request()->routeIs('adashboard'))
+@php($onSuperAdminDashboard = request()->routeIs('superadmin.dashboard'))
 
 <aside class="w-64 bg-ieti-green text-white min-h-screen flex flex-col shadow-lg">
     <!-- Logo Section -->
@@ -22,6 +23,15 @@
                     </svg>
                     <span class="text-sm font-semibold">Control Center</span>
                 </a>
+                @if($onSuperAdminDashboard)
+                    <div class="space-y-1 pl-3 pb-2" aria-label="Control Center sections">
+                        @foreach(['overview' => 'Overview', 'accounts' => 'Accounts', 'loads' => 'Load History', 'sms-logs' => 'SMS Logs', 'activity' => 'Audit Log', 'access' => 'Access Logs', 'backups' => 'Backups', 'settings' => 'Settings'] as $key => $label)
+                            <a href="#{{ $key }}" data-sa-tab="{{ $key }}" class="sa-tab-link flex items-center px-3 py-2 rounded-lg text-sm font-medium text-green-50 hover:bg-green-700 transition">
+                                {{ $label }}
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
             @endif
 
             @if($userRole === 'SuperAdmin')

@@ -90,6 +90,8 @@ class AdminController extends Controller
             ->values()
             ->all();
 
+        $actorIsSuperAdmin = $this->isSuperAdminActor();
+
         return view('adashboard', compact(
             'totalUsers',
             'adminCount',
@@ -107,7 +109,8 @@ class AdminController extends Controller
             'analyticsData',
             'todayStatusCounts',
             'entryLogsSectionsByYearSemester',
-            'entryLogsSections'
+            'entryLogsSections',
+            'actorIsSuperAdmin'
         ));
     }
 
@@ -118,7 +121,7 @@ class AdminController extends Controller
             'username' => 'required|string|unique:accounts,username',
             'email' => 'required|email|unique:accounts,email',
             'password' => ['required', 'string', Password::default()],
-            'role' => ['required', Rule::in(self::MANAGEABLE_ROLES)],
+            'role' => ['required', Rule::in($this->manageableRoles())],
         ]);
 
         $validated['password'] = Hash::make($validated['password']);
@@ -141,7 +144,7 @@ class AdminController extends Controller
             'name' => 'required|string|max:255',
             'username' => 'required|string|unique:accounts,username,'.$user->id,
             'email' => 'required|email|unique:accounts,email,'.$user->id,
-            'role' => ['required', Rule::in(self::MANAGEABLE_ROLES)],
+            'role' => ['required', Rule::in($this->manageableRoles())],
         ]);
 
         $this->guardManagedAccount($user);
@@ -784,12 +787,28 @@ class AdminController extends Controller
     /**
      * Admin and Super Admin accounts are managed exclusively from the
      * Super Admin control center. This dashboard may only touch the roles
-     * listed in MANAGEABLE_ROLES.
+     * listed in MANAGEABLE_ROLES, plus Admin accounts when the signed-in
+     * user is a Super Admin.
      */
     private function guardManagedAccount(User $user): void
     {
-        if (! in_array($user->role, self::MANAGEABLE_ROLES, true)) {
+        if (! in_array($user->role, $this->manageableRoles(), true)) {
             abort(403, 'This account can only be managed from the Super Admin dashboard.');
         }
+    }
+
+    private function isSuperAdminActor(): bool
+    {
+        return strtolower(trim((string) (auth()->user()->role ?? ''))) === 'superadmin';
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function manageableRoles(): array
+    {
+        return $this->isSuperAdminActor()
+            ? [...self::MANAGEABLE_ROLES, 'Admin']
+            : self::MANAGEABLE_ROLES;
     }
 }

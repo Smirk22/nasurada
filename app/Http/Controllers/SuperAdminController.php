@@ -4,21 +4,29 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\EntryLog;
+use App\Models\GsmStatus;
+use App\Models\SentMessage;
 use App\Models\Setting;
+use App\Models\SimLoad;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\BackupService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SuperAdminController extends Controller
 {
     /** @var array<int, string> */
     private const ROLES = ['SuperAdmin', 'Admin', 'Registrar', 'Security'];
+
+    /** @var array<int, string> */
+    private const SIM_CARRIERS = ['Globe', 'Smart', 'DITO', 'TNT', 'GOMO'];
 
     public function __construct(private readonly BackupService $backups) {}
 
@@ -98,6 +106,44 @@ class SuperAdminController extends Controller
             'backup_include_env' => Setting::boolean('backup_include_env', (bool) config('backup.include_env', true)),
         ];
 
+        $simLoads = SimLoad::query()
+            ->orderByDesc('loaded_at')
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+
+        $simLoadTotals = [
+            'count' => SimLoad::count(),
+            'amount' => (float) SimLoad::sum('amount'),
+        ];
+
+        $gsmStatus = GsmStatus::current();
+        $lowBalanceThreshold = (float) Setting::value('gsm_low_balance_threshold', 20);
+
+        $smsFilters = [
+            'q' => trim((string) $request->input('sms_q', '')),
+            'status' => trim((string) $request->input('sms_status', '')),
+            'event' => trim((string) $request->input('sms_event', '')),
+            'channel' => trim((string) $request->input('sms_channel', '')),
+            'from' => trim((string) $request->input('sms_from', '')),
+            'to' => trim((string) $request->input('sms_to', '')),
+        ];
+
+        $smsLogs = $this->filteredSmsLogsQuery($smsFilters)
+            ->with('student')
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id')
+            ->paginate(10, ['*'], 'sms_page')
+            ->withQueryString()
+            ->fragment('sms-logs');
+
+        $smsTotals = [
+            'total' => SentMessage::count(),
+            'sent' => SentMessage::where('status', SentMessage::STATUS_SENT)->count(),
+            'failed' => SentMessage::where('status', SentMessage::STATUS_FAILED)->count(),
+            'queued' => SentMessage::where('status', SentMessage::STATUS_QUEUED)->count(),
+        ];
+
         return view('superadmin.dashboard', compact(
             'users',
             'activities',
@@ -112,7 +158,14 @@ class SuperAdminController extends Controller
             'backupHistory',
             'accessLogs',
             'settings',
-        ));
+            'simLoads',
+            'simLoadTotals',
+            'gsmStatus',
+            'lowBalanceThreshold',
+            'smsFilters',
+            'smsLogs',
+            'smsTotals',
+        ) + ['simCarriers' => self::SIM_CARRIERS]);
     }
 
     public function storeUser(Request $request): RedirectResponse
@@ -189,6 +242,229 @@ class SuperAdminController extends Controller
         );
 
         return $this->accountsRedirect('Account deleted.');
+    }
+
+    public function storeSimLoad(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'loaded_at' => ['required', 'date'],
+            'carrier' => ['required', 'string', Rule::in(self::SIM_CARRIERS)],
+            'amount' => ['required', 'numeric', 'min:1', 'max:100000'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ], [
+            'loaded_at.required' => 'Enter when the SIM load was made.',
+            'loaded_at.date' => 'Enter a valid date and time for the load.',
+            'carrier.required' => 'Choose the SIM carrier.',
+            'carrier.in' => 'Choose a valid carrier (Globe, Smart, DITO, TNT, or GOMO).',
+            'amount.required' => 'Enter the load amount.',
+            'amount.numeric' => 'The load amount must be a number.',
+            'amount.min' => 'The load amount must be at least 1.',
+            'amount.max' => 'The load amount is too large.',
+        ]);
+
+        $loadedAt = Carbon::parse($validated['loaded_at']);
+
+        SimLoad::create([
+            'loaded_at' => $loadedAt,
+            'carrier' => $validated['carrier'],
+            'amount' => $validated['amount'],
+            'description' => filled($validated['description'] ?? null) ? trim($validated['description']) : null,
+            'recorded_by' => auth()->user()->username ?? 'superadmin',
+            'source' => 'manual',
+        ]);
+
+        ActivityLog::log(
+            'Recorded SIM Load',
+            'Recorded ₱'.number_format((float) $validated['amount'], 2).' '.$validated['carrier']
+                .' SIM load for '.$loadedAt->format('M j, Y g:i A').'.'
+        );
+
+        return redirect()->to(route('superadmin.dashboard').'#loads')
+            ->with('success', 'SIM load record added to Load History.');
+    }
+
+    public function destroySimLoad(SimLoad $simLoad): RedirectResponse
+    {
+        $details = 'Removed '.$simLoad->carrier.' load of ₱'.number_format((float) $simLoad->amount, 2)
+            .' recorded for '.$simLoad->loaded_at?->format('M j, Y g:i A').'.';
+
+        $simLoad->delete();
+
+        ActivityLog::log('Deleted SIM Load Record', $details);
+
+        return redirect()->to(route('superadmin.dashboard').'#loads')
+            ->with('success', 'SIM load record removed from Load History.');
+    }
+
+    /**
+     * Queue a copy of an SMS log for the GSM modem to send on its next
+     * outbox check-in.
+     */
+    public function resendSmsLog(SentMessage $sentMessage): RedirectResponse
+    {
+        $copy = SentMessage::create([
+            'student_id' => $sentMessage->student_id,
+            'recipient' => $sentMessage->recipient,
+            'message' => $sentMessage->message,
+            'channel' => SentMessage::CHANNEL_GSM,
+            'status' => SentMessage::STATUS_QUEUED,
+            'event' => $sentMessage->event ?: 'manual',
+            'error' => null,
+            'sent_at' => now(),
+            // Left null so the GSM modem claims it from the outbox endpoint.
+            'dispatched_at' => null,
+        ]);
+
+        ActivityLog::log(
+            'Resent SMS',
+            'Queued SMS #'.$copy->id.' to '.$copy->recipient.' (from SMS #'.$sentMessage->id.').'
+        );
+
+        return redirect()->to(route('superadmin.dashboard').'#sms-logs')
+            ->with('success', 'SMS queued for resend. The GSM modem will send it on its next check-in.');
+    }
+
+    /**
+     * Download the filtered SMS log history as an Excel-compatible .xls file.
+     */
+    public function exportSmsLogs(Request $request): StreamedResponse
+    {
+        $filters = [
+            'q' => trim((string) $request->input('sms_q', '')),
+            'status' => trim((string) $request->input('sms_status', '')),
+            'event' => trim((string) $request->input('sms_event', '')),
+            'channel' => trim((string) $request->input('sms_channel', '')),
+            'from' => trim((string) $request->input('sms_from', '')),
+            'to' => trim((string) $request->input('sms_to', '')),
+        ];
+
+        $query = $this->filteredSmsLogsQuery($filters)
+            ->with('student')
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id');
+
+        $count = (clone $query)->count();
+
+        ActivityLog::log(
+            'Exported SMS Logs',
+            "Downloaded {$count} SMS log(s) as an Excel file."
+        );
+
+        $filename = 'sms_logs_'.now()->format('Ymd_His').'.xls';
+
+        return response()->streamDownload(function () use ($query) {
+            $escape = static function (string|int|float|null $value): string {
+                return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
+            };
+
+            echo "\xEF\xBB\xBF"; // UTF-8 BOM for Excel
+            echo '<table border="1"><thead><tr>';
+
+            foreach ([
+                'Date & Time',
+                'Student',
+                'Recipient',
+                'Event',
+                'Channel',
+                'Status',
+                'Message',
+                'Error',
+            ] as $heading) {
+                echo '<th>'.$escape($heading).'</th>';
+            }
+
+            echo '</tr></thead><tbody>';
+
+            $query->chunk(500, function ($logs) use ($escape) {
+                foreach ($logs as $log) {
+                    $studentName = $log->student
+                        ? trim($log->student->first_name.' '.$log->student->last_name)
+                        : '';
+
+                    echo '<tr>';
+                    echo '<td>'.$escape($log->sent_at?->format('M j, Y g:i A')).'</td>';
+                    echo '<td>'.$escape($studentName).'</td>';
+                    echo '<td style="mso-number-format:\@">'.$escape($log->recipient).'</td>';
+                    echo '<td>'.$escape(ucfirst((string) ($log->event ?: '—'))).'</td>';
+                    echo '<td>'.$escape(strtoupper((string) ($log->channel ?: '—'))).'</td>';
+                    echo '<td>'.$escape((string) ($log->status ?: '—')).'</td>';
+                    echo '<td>'.$escape($log->message).'</td>';
+                    echo '<td>'.$escape($log->error ?: '').'</td>';
+                    echo '</tr>';
+                }
+            });
+
+            echo '</tbody></table>';
+        }, $filename, ['Content-Type' => 'application/vnd.ms-excel; charset=UTF-8']);
+    }
+
+    public function updateGsmThreshold(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'low_balance_threshold' => ['required', 'numeric', 'min:0', 'max:100000'],
+        ], [
+            'low_balance_threshold.required' => 'Enter a low balance threshold amount.',
+            'low_balance_threshold.numeric' => 'The threshold must be a number.',
+            'low_balance_threshold.min' => 'The threshold cannot be negative.',
+        ]);
+
+        Setting::put('gsm_low_balance_threshold', (string) $validated['low_balance_threshold']);
+
+        ActivityLog::log(
+            'Updated GSM Low Balance Threshold',
+            'Set GSM SIM low balance warning at ₱'.number_format((float) $validated['low_balance_threshold'], 2).'.'
+        );
+
+        return redirect()->to(route('superadmin.dashboard').'#loads')
+            ->with('success', 'GSM low balance warning updated.');
+    }
+
+    /**
+     * @param  array{q: string, status: string, event: string, channel: string, from: string, to: string}  $filters
+     */
+    private function filteredSmsLogsQuery(array $filters)
+    {
+        return SentMessage::query()
+            ->when($filters['q'] !== '', function ($query) use ($filters) {
+                $search = $filters['q'];
+
+                $query->where(function ($query) use ($search) {
+                    $query->where('recipient', 'like', '%'.$search.'%')
+                        ->orWhere('message', 'like', '%'.$search.'%')
+                        ->orWhereHas('student', function ($studentQuery) use ($search) {
+                            $studentQuery->where('first_name', 'like', '%'.$search.'%')
+                                ->orWhere('middle_name', 'like', '%'.$search.'%')
+                                ->orWhere('last_name', 'like', '%'.$search.'%')
+                                ->orWhere('student_number', 'like', '%'.$search.'%');
+                        });
+                });
+            })
+            ->when(
+                in_array($filters['status'], [SentMessage::STATUS_QUEUED, SentMessage::STATUS_SENT, SentMessage::STATUS_FAILED], true),
+                fn ($query) => $query->where('status', $filters['status'])
+            )
+            ->when(
+                in_array($filters['event'], [SentMessage::EVENT_ENTRY, SentMessage::EVENT_EXIT], true),
+                fn ($query) => $query->where('event', $filters['event'])
+            )
+            ->when(
+                in_array($filters['channel'], [SentMessage::CHANNEL_GSM, SentMessage::CHANNEL_API], true),
+                fn ($query) => $query->where('channel', $filters['channel'])
+            )
+            ->when($filters['from'] !== '', function ($query) use ($filters) {
+                try {
+                    $query->whereDate('sent_at', '>=', Carbon::parse($filters['from'])->toDateString());
+                } catch (\Throwable) {
+                    // Ignore malformed filter dates.
+                }
+            })
+            ->when($filters['to'] !== '', function ($query) use ($filters) {
+                try {
+                    $query->whereDate('sent_at', '<=', Carbon::parse($filters['to'])->toDateString());
+                } catch (\Throwable) {
+                    // Ignore malformed filter dates.
+                }
+            });
     }
 
     public function updateSettings(Request $request): RedirectResponse

@@ -62,6 +62,14 @@ constexpr bool USE_SERIAL_FALLBACK = true;
 
 constexpr unsigned long GSM_BAUD = 115200;
 
+// GSM gateway reporting / automatic SIM load detection
+const char *GSM_CARRIER_NAME = "Globe"; // Globe, Smart, DITO, TNT, or GOMO
+const char *GSM_BALANCE_USSD = "*143#"; // carrier balance code (e.g. Globe *143#, Smart *123#)
+constexpr bool GSM_BALANCE_QUERY_ENABLED = false; // set true once the USSD code works on this SIM
+constexpr unsigned long GSM_STATUS_INTERVAL_MS = 60000;
+constexpr unsigned long GSM_OUTBOX_INTERVAL_MS = 20000;
+constexpr unsigned long GSM_BALANCE_INTERVAL_MS = 600000;
+
 // ---------------------------------------------------------------------------
 // Pins
 // ---------------------------------------------------------------------------
@@ -99,6 +107,14 @@ unsigned long lastWifiTryMs = 0;
 bool gsmReady = false;
 String lastUid = "";
 unsigned long lastScanMs = 0;
+
+// GSM background task state
+unsigned long lastGsmStatusMs = 0;
+unsigned long lastGsmOutboxMs = 0;
+unsigned long lastGsmBalanceMs = 0;
+bool gsmBalanceValid = false;
+float gsmBalance = 0;
+String gsmLineBuffer = "";
 
 // ---------------------------------------------------------------------------
 // Logging
@@ -216,6 +232,30 @@ bool jsonString(const String &json, const char *key, String &out)
     out += c;
   }
   return false;
+}
+
+bool jsonInt(const String &json, const char *key, long &out)
+{
+  const String needle = String("\"") + key + "\"";
+  int pos = json.indexOf(needle);
+  if (pos < 0) return false;
+
+  pos = json.indexOf(':', pos + needle.length());
+  if (pos < 0) return false;
+
+  pos++;
+  while (pos < (int)json.length() && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\n' || json[pos] == '\r')) {
+    pos++;
+  }
+
+  const int start = pos;
+  if (pos < (int)json.length() && json[pos] == '-') pos++;
+  while (pos < (int)json.length() && json[pos] >= '0' && json[pos] <= '9') pos++;
+
+  if (pos == start) return false;
+
+  out = json.substring(start, pos).toInt();
+  return true;
 }
 
 bool jsonSubObject(const String &json, const char *key, String &outObj)
@@ -421,7 +461,7 @@ bool postViaSerial(const String &uid, String &body)
 // ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
-bool postVia(Client &c, const IPAddress &ip, const char *hostHeader, const String &payload, String &body)
+bool postVia(Client &c, const IPAddress &ip, const char *hostHeader, const String &payload, String &body, const char *path = SERVER_PATH, const char *method = "POST")
 {
   body = "";
   setSpiChipSelectsIdle();
@@ -432,13 +472,15 @@ bool postVia(Client &c, const IPAddress &ip, const char *hostHeader, const Strin
     return false;
   }
 
-  c.print(String("POST ") + SERVER_PATH + " HTTP/1.1\r\n");
+  c.print(String(method) + " " + path + " HTTP/1.1\r\n");
   c.print(String("Host: ") + hostHeader + ":" + SERVER_PORT + "\r\n");
-  c.print("Content-Type: application/json\r\n");
   c.print("Accept: application/json\r\n");
-  c.print(String("Content-Length: ") + payload.length() + "\r\n");
+  if (String(method) != "GET") {
+    c.print("Content-Type: application/json\r\n");
+    c.print(String("Content-Length: ") + payload.length() + "\r\n");
+  }
   c.print("Connection: close\r\n\r\n");
-  c.print(payload);
+  if (payload.length() > 0) c.print(payload);
 
   String raw = "";
   const unsigned long start = millis();
@@ -568,6 +610,7 @@ void startGsm()
   if (gsmReady) {
     gsmCommand("ATE0", "OK", 1000);
     gsmCommand("AT+CMGF=1", "OK", 1000);
+    gsmCommand("AT+CNMI=2,1,0,0,0", "OK", 1000);
     logStep("GSM modem ready");
   } else {
     logStep("WARNING: GSM modem not responding (SMS disabled)");
@@ -597,6 +640,446 @@ bool sendSms(const String &number, const String &message)
   const bool ok = gsmWaitFor("+CMGS:", 30000);
   logStep(ok ? "SMS sent" : "SMS failed");
   return ok;
+}
+
+// ---------------------------------------------------------------------------
+// GSM reporting: delivery status, health heartbeat, automatic SIM loads,
+// incoming carrier SMS, and outbox polling for resent messages.
+// ---------------------------------------------------------------------------
+String escapeJsonText(const String &value)
+{
+  String out = "";
+  for (unsigned int i = 0; i < value.length(); i++) {
+    const char c = value[i];
+    if (c == '\\' || c == '"') {
+      out += '\\';
+      out += c;
+    } else if (c == '\r' || c == '\n' || c == '\t') {
+      out += ' ';
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+// Network mode (USE_SERIAL_ONLY = false) generic request. Returns false in
+// serial-only mode because the PC bridge performs those requests instead.
+bool sendApiRequest(const char *method, const char *path, const String &payload, String &body)
+{
+  body = "";
+
+  if (ethernetUsable()) {
+    setSpiChipSelectsIdle();
+    Ethernet.maintain();
+    setSpiChipSelectsIdle();
+
+    if (postVia(ethClient, serverIpEth, SERVER_HOST, payload, body, path, method)) {
+      return true;
+    }
+  }
+
+  if (ensureWifi()) {
+    if (postVia(wifiClient, serverIpWifi, SERVER_HOST_WIFI, payload, body, path, method)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// Reports a JSON payload to an /api/gsm/... endpoint. In USB Serial mode the
+// report is printed as "GSM:<path>:<json>" and the PC bridge posts it.
+bool postGsmReport(const char *path, const String &payload)
+{
+  if (USE_SERIAL_ONLY) {
+    Serial.print("GSM:");
+    Serial.print(path);
+    Serial.print(":");
+    Serial.println(payload);
+    Serial.flush();
+    return true;
+  }
+
+  String body;
+  return sendApiRequest("POST", path, payload, body);
+}
+
+void reportSmsStatus(long smsLogId, bool ok)
+{
+  if (smsLogId <= 0) return;
+
+  String payload = String("{\"log_id\":") + String(smsLogId)
+                 + ",\"status\":\"" + (ok ? "sent" : "failed") + "\"";
+
+  if (!ok) {
+    payload += ",\"error\":\"SMS failed on GSM modem\"";
+  }
+
+  payload += "}";
+  postGsmReport("/api/gsm/sms-status", payload);
+}
+
+bool containsTextCI(const String &haystack, const char *needle)
+{
+  String lower = haystack;
+  lower.toLowerCase();
+  return lower.indexOf(String(needle)) >= 0;
+}
+
+bool parseNumberAfterMarker(const String &s, int start, float &out)
+{
+  int i = start;
+  while (i < (int)s.length() && (s[i] == ' ' || s[i] == '\t')) i++;
+
+  const int begin = i;
+  while (i < (int)s.length() && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == ',')) i++;
+
+  if (i == begin) return false;
+
+  String token = s.substring(begin, i);
+  token.replace(",", "");
+  out = token.toFloat();
+  return out > 0;
+}
+
+// Extract a peso amount such as "P100.00", "PHP100", or "₱100".
+bool parsePesoAmount(const String &text, float &out)
+{
+  String lower = text;
+  lower.toLowerCase();
+
+  int bal = lower.indexOf("balance");
+  if (bal < 0) bal = lower.indexOf("bal ");
+  if (bal >= 0) {
+    int p = lower.indexOf('p', bal);
+    if (p >= 0 && parseNumberAfterMarker(text, p + 1, out)) return true;
+  }
+
+  for (int i = 0; i < (int)text.length(); i++) {
+    const char c = text[i];
+
+    if (c == 'P' || c == 'p') {
+      int j = i + 1;
+      if (j + 1 < (int)text.length()
+          && (text[j] == 'H' || text[j] == 'h')
+          && (text[j + 1] == 'P' || text[j + 1] == 'p')) {
+        j += 2;
+      }
+      if (parseNumberAfterMarker(text, j, out)) return true;
+    } else if ((byte)c == 0xB1) { // last byte of the UTF-8 peso sign
+      if (parseNumberAfterMarker(text, i + 1, out)) return true;
+    }
+  }
+
+  return false;
+}
+
+void processSmsText(const String &text)
+{
+  float amount = 0;
+
+  if (parsePesoAmount(text, amount)) {
+    const bool looksLikeLoad = containsTextCI(text, "load")
+        || containsTextCI(text, "top up")
+        || containsTextCI(text, "top-up")
+        || containsTextCI(text, "reload");
+    const bool looksLikeDebit = containsTextCI(text, "deduct")
+        || containsTextCI(text, "consumed")
+        || containsTextCI(text, "expired")
+        || containsTextCI(text, "expire");
+
+    if (looksLikeLoad && !looksLikeDebit) {
+      // Stable reference from the message text so a retried report cannot
+      // create a duplicate SIM load record.
+      unsigned long hash = 5381;
+      for (unsigned int i = 0; i < text.length(); i++) {
+        hash = ((hash << 5) + hash) + (byte)text[i];
+      }
+
+      String description = text;
+      if (description.length() > 120) description = description.substring(0, 120);
+
+      String payload = String("{\"amount\":") + String(amount, 2)
+                     + ",\"carrier\":\"" + escapeJsonText(GSM_CARRIER_NAME) + "\""
+                     + ",\"description\":\"" + escapeJsonText(description) + "\""
+                     + ",\"source\":\"sms\""
+                     + ",\"reference\":\"sms-" + String(hash, HEX) + "\"}";
+      postGsmReport("/api/gsm/load", payload);
+      return;
+    }
+  }
+
+  if (containsTextCI(text, "balance") || containsTextCI(text, "bal ") || containsTextCI(text, "remaining")) {
+    if (parsePesoAmount(text, amount)) {
+      gsmBalance = amount;
+      gsmBalanceValid = true;
+    }
+  }
+}
+
+// Reads unread SMS from the modem. Carrier load confirmations are reported to
+// Laravel so the Load History fills in automatically.
+void processIncomingSms()
+{
+  if (!gsmReady) return;
+
+  String raw = gsmQuery("AT+CMGL=\"REC UNREAD\"", 3000);
+  int cursor = raw.indexOf("+CMGL:");
+
+  while (cursor >= 0) {
+    int lineEnd = raw.indexOf('\n', cursor);
+    if (lineEnd < 0) break;
+
+    String header = raw.substring(cursor, lineEnd);
+    header.trim();
+
+    int firstComma = header.indexOf(',');
+    String idxStr = firstComma > 6 ? header.substring(6, firstComma) : "";
+    idxStr.trim();
+    const int idx = idxStr.toInt();
+
+    const int bodyStart = lineEnd + 1;
+    const int next = raw.indexOf("+CMGL:", bodyStart);
+    const int okPos = raw.indexOf("OK", bodyStart);
+
+    int bodyEnd;
+    if (next >= 0 && (okPos < 0 || next < okPos)) {
+      bodyEnd = next;
+    } else if (okPos >= 0) {
+      bodyEnd = okPos;
+    } else {
+      bodyEnd = raw.length();
+    }
+
+    String text = raw.substring(bodyStart, bodyEnd);
+    text.replace("\r", " ");
+    text.replace("\n", " ");
+    text.trim();
+
+    if (text.length() > 0) {
+      processSmsText(text);
+    }
+
+    if (idx > 0) {
+      gsmCommand(String("AT+CMGD=") + String(idx), "OK", 1000);
+    }
+
+    cursor = next;
+  }
+}
+
+bool queryGsmBalance()
+{
+  if (!gsmReady || !GSM_BALANCE_QUERY_ENABLED) return false;
+
+  while (Serial1.available()) Serial1.read();
+  Serial1.print("AT+CUSD=1,\"");
+  Serial1.print(GSM_BALANCE_USSD);
+  Serial1.println("\",15");
+
+  String buf = "";
+  const unsigned long start = millis();
+
+  while (millis() - start < 8000) {
+    while (Serial1.available()) {
+      buf += (char)Serial1.read();
+    }
+
+    const int pos = buf.indexOf("+CUSD:");
+    if (pos >= 0 && buf.indexOf('\n', pos) >= 0) break;
+  }
+
+  const int pos = buf.indexOf("+CUSD:");
+  if (pos < 6) return false;
+
+  const int q1 = buf.indexOf('"', pos);
+  const int q2 = q1 >= 0 ? buf.indexOf('"', q1 + 1) : -1;
+  if (q1 < 0 || q2 < 0) return false;
+
+  String text = buf.substring(q1 + 1, q2);
+  float amount = 0;
+
+  if (!parsePesoAmount(text, amount)) return false;
+
+  gsmBalance = amount;
+  gsmBalanceValid = true;
+  return true;
+}
+
+void reportGsmStatus()
+{
+  const bool modemReady = gsmReady;
+  String simStatus = "";
+  int signal = -1;
+  String carrier = GSM_CARRIER_NAME;
+
+  if (gsmReady) {
+    String cpin = gsmQuery("AT+CPIN?", 1500);
+    const int cp = cpin.indexOf("+CPIN:");
+    if (cp >= 0) {
+      String rest = cpin.substring(cp + 6);
+      int cut = rest.indexOf('\r');
+      if (cut < 0) cut = rest.indexOf('\n');
+      if (cut >= 0) rest = rest.substring(0, cut);
+      rest.trim();
+      if (rest.length() > 0) simStatus = rest;
+    } else if (cpin.indexOf("ERROR") >= 0) {
+      simStatus = "NOT READY";
+    }
+
+    String csq = gsmQuery("AT+CSQ", 1500);
+    const int cq = csq.indexOf("+CSQ:");
+    if (cq >= 0) {
+      String rest = csq.substring(cq + 5);
+      rest.trim();
+      const int comma = rest.indexOf(',');
+      if (comma > 0) signal = rest.substring(0, comma).toInt();
+    }
+
+    String cops = gsmQuery("AT+COPS?", 1500);
+    const int q1 = cops.indexOf('"');
+    if (q1 >= 0) {
+      const int q2 = cops.indexOf('"', q1 + 1);
+      if (q2 > q1) {
+        String op = cops.substring(q1 + 1, q2);
+        op.trim();
+        if (op.length() > 0) carrier = op;
+      }
+    }
+  }
+
+  const String signalValue = (signal >= 0 && signal <= 31) ? String(signal) : String(99);
+
+  String payload = String("{\"modem_ready\":") + (modemReady ? "true" : "false")
+                 + ",\"sim_status\":\"" + escapeJsonText(simStatus) + "\""
+                 + ",\"signal\":" + signalValue
+                 + ",\"carrier\":\"" + escapeJsonText(carrier) + "\"";
+  if (gsmBalanceValid) {
+    payload += ",\"balance\":" + String(gsmBalance, 2);
+  }
+  payload += "}";
+
+  postGsmReport("/api/gsm/status", payload);
+}
+
+void pollGsmOutbox()
+{
+  if (USE_SERIAL_ONLY) {
+    // The PC bridge answers by writing SENDSMS:<logId>|<to>|<message> lines.
+    Serial.println("GSMPOLL");
+    Serial.flush();
+    return;
+  }
+
+  String body;
+  if (!sendApiRequest("GET", "/api/gsm/outbox", "", body)) return;
+
+  const int messagesPos = body.indexOf("\"messages\"");
+  if (messagesPos < 0) return;
+
+  int cursor = body.indexOf('[', messagesPos);
+  if (cursor < 0) return;
+
+  while (true) {
+    const int start = body.indexOf('{', cursor);
+    if (start < 0) break;
+
+    int depth = 0;
+    bool inString = false;
+    int end = -1;
+    for (int i = start; i < (int)body.length(); i++) {
+      const char c = body[i];
+      if (c == '"' && (i == 0 || body[i - 1] != '\\')) {
+        inString = !inString;
+      } else if (!inString) {
+        if (c == '{') depth++;
+        else if (c == '}') {
+          depth--;
+          if (depth == 0) {
+            end = i;
+            break;
+          }
+        }
+      }
+    }
+    if (end < 0) break;
+
+    String obj = body.substring(start, end + 1);
+    String to = "";
+    String message = "";
+    long logId = 0;
+    jsonString(obj, "to", to);
+    if (to.length() == 0) jsonString(obj, "phone", to);
+    const bool hasMessage = jsonString(obj, "message", message);
+    jsonInt(obj, "log_id", logId);
+
+    if (to.length() > 0 && hasMessage) {
+      const bool ok = sendSms(to, message);
+      reportSmsStatus(logId, ok);
+    }
+
+    cursor = end + 1;
+  }
+}
+
+void processBridgeLine(const String &line)
+{
+  if (line.startsWith("SENDSMS:")) {
+    String payload = line.substring(8);
+    const int first = payload.indexOf('|');
+    const int second = first >= 0 ? payload.indexOf('|', first + 1) : -1;
+
+    if (first > 0 && second > first) {
+      const long logId = payload.substring(0, first).toInt();
+      const String to = payload.substring(first + 1, second);
+      const String message = payload.substring(second + 1);
+      const bool ok = sendSms(to, message);
+      reportSmsStatus(logId, ok);
+    }
+  }
+}
+
+void handleSerialInput()
+{
+  while (Serial.available()) {
+    const char c = (char)Serial.read();
+    if (c == '\r') continue;
+
+    if (c == '\n') {
+      gsmLineBuffer.trim();
+      if (gsmLineBuffer.length() > 0) {
+        processBridgeLine(gsmLineBuffer);
+      }
+      gsmLineBuffer = "";
+    } else if (gsmLineBuffer.length() < 600) {
+      gsmLineBuffer += c;
+    }
+  }
+}
+
+void runGsmBackground()
+{
+  handleSerialInput();
+
+  const unsigned long nowMs = millis();
+
+  if (nowMs - lastGsmStatusMs >= GSM_STATUS_INTERVAL_MS) {
+    lastGsmStatusMs = nowMs;
+
+    if (GSM_BALANCE_QUERY_ENABLED && (lastGsmBalanceMs == 0 || nowMs - lastGsmBalanceMs >= GSM_BALANCE_INTERVAL_MS)) {
+      lastGsmBalanceMs = nowMs;
+      queryGsmBalance();
+    }
+
+    reportGsmStatus();
+    processIncomingSms();
+  }
+
+  if (nowMs - lastGsmOutboxMs >= GSM_OUTBOX_INTERVAL_MS) {
+    lastGsmOutboxMs = nowMs;
+    pollGsmOutbox();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -735,6 +1218,11 @@ void setup()
   startGsm();
   runHardwareSelfCheck();
 
+  // Run the first GSM background pass right away (health, loads, outbox).
+  lastGsmStatusMs = millis() - GSM_STATUS_INTERVAL_MS;
+  lastGsmOutboxMs = millis() - GSM_OUTBOX_INTERVAL_MS;
+  lastGsmBalanceMs = millis() - GSM_BALANCE_INTERVAL_MS;
+
   if (USE_SERIAL_ONLY) {
     Serial.println("READY:SERIAL");
     Serial.flush();
@@ -748,6 +1236,7 @@ void setup()
 void loop()
 {
   setSpiChipSelectsIdle();
+  runGsmBackground();
 
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) {
     setSpiChipSelectsIdle();
@@ -792,10 +1281,13 @@ void loop()
   String smsObj;
   if (jsonSubObject(body, "sms", smsObj)) {
     String to, message;
+    long smsLogId = 0;
     const bool hasNumber = jsonString(smsObj, "phone", to) || jsonString(smsObj, "to", to);
+    jsonInt(smsObj, "log_id", smsLogId);
 
     if (hasNumber && jsonString(smsObj, "message", message)) {
-      sendSms(to, message);
+      const bool ok = sendSms(to, message);
+      reportSmsStatus(smsLogId, ok);
     } else {
       logStep("SMS object missing number or message");
     }

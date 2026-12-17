@@ -45,8 +45,7 @@ stop the current one before starting it with a different `-Port`.
 -Port COM5                 COM port (default: auto-detect)
 -Baud 115200               Serial speed (must match the sketch)
 -ServerUrl <url>           Default: http://127.0.0.1:8000/api/rfid-scan
--SmsChannel gsm|api        gsm (default) = Arduino modem sends the SMS
-                           api           = Laravel calls UniSMS itself
+-SmsChannel gsm            Kept for compatibility; SMS always uses the GSM modem
 -ReconnectSeconds 5        Wait before retrying a missing port
 -LogFile <path>            Default: storage\logs\serial-bridge.log
 -Quiet                     No console output (still writes the log)
@@ -79,10 +78,15 @@ these lines matter:
 | Direction | Line | Meaning |
 |---|---|---|
 | Arduino → PC | `SCAN:<UID>:<SCAN_ID>` | A card was tapped |
-| PC → Arduino | `RESULT:<SCAN_ID>:<json>` | Laravel's response body |
+| PC → Arduino | `RESULT:<SCAN_ID>:<json>` | Laravel's response body (may include an `sms` payload) |
+| Arduino → PC | `GSM:<path>:<json>` | GSM report to relay (SMS delivery status, health, automatic SIM load) |
+| Arduino → PC | `GSMPOLL` | The Arduino asks for queued/resent SMS messages |
+| PC → Arduino | `SENDSMS:<log_id>\|<to>\|<message>` | A queued SMS the modem must send (then report delivery) |
 
-The bridge ignores boot logs, `READY:SERIAL`, `PING` and anything else. The
-`SCAN_ID` makes retries idempotent on Laravel's side (`scan_id` cache).
+The bridge relays `GSM:` lines to the matching `/api/gsm/...` endpoint and
+answers `GSMPOLL` with messages from `/api/gsm/outbox`. The bridge ignores boot
+logs, `READY:SERIAL`, `PING` and anything else. The `SCAN_ID` makes retries
+idempotent on Laravel's side (`scan_id` cache).
 
 If Laravel cannot be reached, the bridge replies:
 

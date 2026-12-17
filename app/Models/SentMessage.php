@@ -12,17 +12,37 @@ class SentMessage extends Model
 
     protected $table = 'sms_logs';
 
+    public const CHANNEL_GSM = 'gsm';
+
+    public const CHANNEL_API = 'api';
+
+    public const STATUS_QUEUED = 'queued';
+
+    public const STATUS_SENT = 'sent';
+
+    public const STATUS_FAILED = 'failed';
+
+    public const EVENT_ENTRY = 'entry';
+
+    public const EVENT_EXIT = 'exit';
+
     protected $fillable = [
         'student_id',
         'recipient',
         'message',
+        'channel',
+        'status',
+        'event',
+        'error',
         'sent_at',
+        'dispatched_at',
     ];
 
     protected function casts(): array
     {
         return [
             'sent_at' => 'datetime',
+            'dispatched_at' => 'datetime',
         ];
     }
 

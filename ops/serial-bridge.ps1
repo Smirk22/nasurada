@@ -23,8 +23,8 @@
         http://192.168.100.71:8000/api/rfid-scan
 
 .PARAMETER SmsChannel
-    gsm (default) asks Laravel to return the SMS payload so the Arduino's
-    A7670C modem sends it. api lets Laravel call UniSMS itself.
+    Kept for backwards compatibility. SMS is always handed to the Arduino's
+    A7670C GSM modem.
 
 .PARAMETER TestScan
     Post a single UID to Laravel and exit. Useful for testing without an
@@ -44,7 +44,7 @@ param(
     [string]$Port = "",
     [int]$Baud = 115200,
     [string]$ServerUrl = "",
-    [ValidateSet('api', 'gsm')]
+    [ValidateSet('gsm')]
     [string]$SmsChannel = 'gsm',
     [switch]$Quiet,
     [string]$LogFile = "",
@@ -77,6 +77,9 @@ if (-not $ServerUrl) {
         $ServerUrl = 'http://127.0.0.1:8000/api/rfid-scan'
     }
 }
+
+# Base URL used for the other GSM device endpoints (/api/gsm/...).
+$ServerBaseUrl = $ServerUrl -replace '/api/rfid-scan$', ''
 
 # curl.exe is included with Windows 10/11 and is dramatically faster against
 # the PHP built-in server than the .NET HTTP client (see Invoke-ScanApi).
@@ -371,6 +374,81 @@ function Open-SerialPort {
 }
 
 # ---------------------------------------------------------------------------
+# GSM device reports / outbox (relayed from the Arduino serial protocol)
+# ---------------------------------------------------------------------------
+function Invoke-BridgeJson {
+    param(
+        [Parameter(Mandatory = $true)][string]$Method,
+        [Parameter(Mandatory = $true)][string]$Path,
+        [string]$JsonBody = ''
+    )
+
+    $url = $ServerBaseUrl.TrimEnd('/') + '/' + $Path.TrimStart('/')
+    $body = ''
+
+    try {
+        if ($script:CurlPath) {
+            $curlArgs = @(
+                '--silent', '--show-error', '--http1.1', '--noproxy', '*',
+                '--connect-timeout', '3', '--max-time', '8',
+                '--output', $script:ResponseFile, '--write-out', '%{http_code}',
+                '--request', $Method,
+                '--header', 'Accept: application/json'
+            )
+
+            if ($JsonBody -ne '') {
+                $curlArgs += @('--header', 'Content-Type: application/json', '--data-binary', '@-')
+            }
+
+            $curlArgs += $url
+
+            if ($JsonBody -ne '') {
+                $null = $JsonBody | & $script:CurlPath @curlArgs 2>$null
+            } else {
+                $null = & $script:CurlPath @curlArgs 2>$null
+            }
+
+            if ($LASTEXITCODE -ne 0) {
+                Write-Log "Bridge API $Method $Path failed (curl exit $LASTEXITCODE)" 'WARN'
+                return ''
+            }
+
+            if (Test-Path -LiteralPath $script:ResponseFile) {
+                $body = [System.IO.File]::ReadAllText($script:ResponseFile, [System.Text.Encoding]::UTF8)
+            }
+        } else {
+            $request = [System.Net.WebRequest]::Create($url)
+            $request.Method = $Method
+            $request.Accept = 'application/json'
+            $request.Timeout = 8000
+            $request.ReadWriteTimeout = 8000
+            $request.KeepAlive = $false
+            $request.Proxy = $null
+
+            if ($JsonBody -ne '') {
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($JsonBody)
+                $request.ContentType = 'application/json'
+                $request.ContentLength = $bytes.Length
+                $stream = $request.GetRequestStream()
+                $stream.Write($bytes, 0, $bytes.Length)
+                $stream.Close()
+            }
+
+            $response = $request.GetResponse()
+            $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+            $body = $reader.ReadToEnd()
+            $reader.Close()
+            $response.Close()
+        }
+    } catch {
+        Write-Log "Bridge API $Method $Path failed: $($_.Exception.Message)" 'WARN'
+        return ''
+    }
+
+    return $body
+}
+
+# ---------------------------------------------------------------------------
 # One-shot modes
 # ---------------------------------------------------------------------------
 if ($ListPorts) {
@@ -543,6 +621,38 @@ try {
             # Log after the Arduino already has its answer, so file/console I/O
             # never adds latency to the tap.
             Write-Log ("Card {0} (scan {1}) [{2} ms] -> {3}" -f $uid, $scanId, [int]$stopwatch.Elapsed.TotalMilliseconds, $body)
+        } elseif ($line -match '^GSM:(/api/[^:]+):(.*)$') {
+            # GSM modem report from the Arduino (SMS delivery, health, auto load).
+            $gsmPath = $Matches[1].Trim()
+            $gsmBody = $Matches[2]
+            $reply = Invoke-BridgeJson -Method 'POST' -Path $gsmPath -JsonBody $gsmBody
+            Write-Log ("GSM report {0} -> {1}" -f $gsmPath, $reply) 'DEBUG'
+        } elseif ($line -eq 'GSMPOLL') {
+            # The Arduino asks for queued SMS messages (e.g. Super Admin resend).
+            $outbox = Invoke-BridgeJson -Method 'GET' -Path '/api/gsm/outbox'
+
+            if ($outbox -and $outbox.Trim() -ne '') {
+                try {
+                    $parsed = $outbox | ConvertFrom-Json
+
+                    foreach ($msg in @($parsed.messages)) {
+                        if ($null -eq $msg) { continue }
+
+                        $logId = [string]$msg.log_id
+                        $to = [string]$msg.to
+                        if ([string]::IsNullOrWhiteSpace($to)) { $to = [string]$msg.phone }
+                        $text = ([string]$msg.message) -replace "`r", ' ' -replace "`n", ' '
+
+                        if ($logId -and $to -and $text) {
+                            $serial.WriteLine(('SENDSMS:{0}|{1}|{2}' -f $logId, $to, $text))
+                            $serial.BaseStream.Flush()
+                            Write-Log "Queued SMS #$logId relayed to Arduino for $to." 'DEBUG'
+                        }
+                    }
+                } catch {
+                    Write-Log "Could not parse GSM outbox response: $($_.Exception.Message)" 'WARN'
+                }
+            }
         } elseif ($line -eq 'PING') {
             try { $serial.WriteLine('PONG') } catch {}
         } else {
