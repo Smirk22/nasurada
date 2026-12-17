@@ -48,7 +48,8 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('sms.to', '+639171234567')
             ->assertJsonPath('sms.student_id', $student->id);
 
-        $this->assertStringContainsString('Ana', $response->json('sms.message'));
+        $this->assertStringContainsString('Ana Reyes', $response->json('sms.message'));
+        $this->assertMatchesRegularExpression('/scanned at \d{1,2}:\d{2}:\d{2} (AM|PM) on [A-Z][a-z]+ \d{1,2}, \d{4}\. Entry granted\./', $response->json('sms.message'));
 
         $log = SentMessage::sole();
         $this->assertSame($log->id, $response->json('sms.log_id'));

@@ -20,7 +20,7 @@ $required = [
     'entry_logs' => ['pass_holder_key'],
     'students' => ['semester', 'middle_name', 'suffix', 'archived_at', 'archived_rfid_tag', 'photo_hash'],
     'sms_logs' => ['channel', 'status', 'event', 'error', 'dispatched_at'],
-    'sim_loads' => ['source', 'source_ref'],
+    'sim_loads' => ['source', 'source_ref', 'expires_at'],
     'gsm_statuses' => ['device', 'modem_ready', 'sim_status', 'signal', 'carrier', 'balance', 'last_sms_status'],
 ];
 

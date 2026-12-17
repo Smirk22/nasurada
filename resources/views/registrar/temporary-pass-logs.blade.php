@@ -222,8 +222,8 @@
                                                     <span class="badge text-bg-success">In</span>
                                                 @endif
                                             </td>
-                                            <td class="small text-secondary">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('h:i A') : '—' }}</td>
-                                            <td class="pe-3 small text-secondary">{{ $log->time_out ? \Carbon\Carbon::parse($log->time_out)->format('h:i A') : '—' }}</td>
+                                            <td class="small text-secondary">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('h:i:s A') : '—' }}</td>
+                                            <td class="pe-3 small text-secondary">{{ $log->time_out ? \Carbon\Carbon::parse($log->time_out)->format('h:i:s A') : '—' }}</td>
                                         </tr>
                                     @empty
                                         <tr>
@@ -298,8 +298,8 @@
                                                     <span class="badge text-bg-success">In</span>
                                                 @endif
                                             </td>
-                                            <td class="small text-secondary">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('h:i A') : '—' }}</td>
-                                            <td class="pe-3 small text-secondary">{{ $log->time_out ? \Carbon\Carbon::parse($log->time_out)->format('h:i A') : '—' }}</td>
+                                            <td class="small text-secondary">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('h:i:s A') : '—' }}</td>
+                                            <td class="pe-3 small text-secondary">{{ $log->time_out ? \Carbon\Carbon::parse($log->time_out)->format('h:i:s A') : '—' }}</td>
                                         </tr>
                                     @empty
                                         <tr>

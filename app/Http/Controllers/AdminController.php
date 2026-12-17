@@ -774,7 +774,7 @@ class AdminController extends Controller
             return '';
         }
 
-        return Carbon::createFromFormat('H:i:s', $time, config('app.timezone'))->format('g:i A');
+        return Carbon::createFromFormat('H:i:s', $time, config('app.timezone'))->format('g:i:s A');
     }
 
     private function csvValue(mixed $value): string

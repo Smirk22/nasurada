@@ -525,7 +525,7 @@
                                                     —
                                                 @endif
                                             </td>
-                                            <td class="py-3 pr-4 text-slate-700">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('g:i A') : '—' }}</td>
+                                            <td class="py-3 pr-4 text-slate-700">{{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->format('g:i:s A') : '—' }}</td>
                                             <td class="py-3">
                                                 <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700">No time out</span>
                                             </td>

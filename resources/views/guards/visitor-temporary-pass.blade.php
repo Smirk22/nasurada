@@ -266,8 +266,8 @@
                                                             <span class="badge text-bg-success">In</span>
                                                         @endif
                                                     </td>
-                                                    <td class="small text-secondary">{{ $pass->time_in ? \Carbon\Carbon::parse($pass->time_in)->format('h:i A') : '—' }}</td>
-                                                    <td class="pe-3 small text-secondary">{{ $pass->time_out ? \Carbon\Carbon::parse($pass->time_out)->format('h:i A') : '—' }}</td>
+                                                    <td class="small text-secondary">{{ $pass->time_in ? \Carbon\Carbon::parse($pass->time_in)->format('h:i:s A') : '—' }}</td>
+                                                    <td class="pe-3 small text-secondary">{{ $pass->time_out ? \Carbon\Carbon::parse($pass->time_out)->format('h:i:s A') : '—' }}</td>
                                                 </tr>
                                             @empty
                                                 <tr>

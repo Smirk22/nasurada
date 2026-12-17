@@ -114,6 +114,7 @@ class GsmController extends Controller
             'carrier' => ['required', 'string', Rule::in(SimLoad::CARRIERS)],
             'loaded_at' => ['nullable', 'date'],
             'description' => ['nullable', 'string', 'max:255'],
+            'expires_at' => ['nullable', 'date'],
             'source' => ['nullable', 'string', Rule::in(['sms', 'ussd'])],
             'reference' => ['nullable', 'string', 'max:100'],
         ]);
@@ -146,6 +147,9 @@ class GsmController extends Controller
                 'carrier' => $validated['carrier'],
                 'amount' => $validated['amount'],
                 'description' => $description,
+                'expires_at' => filled($validated['expires_at'] ?? null)
+                    ? Carbon::parse($validated['expires_at'])->toDateString()
+                    : null,
                 'recorded_by' => 'GSM Modem',
                 'source' => $validated['source'] ?? 'sms',
                 'source_ref' => $reference !== '' ? $reference : null,

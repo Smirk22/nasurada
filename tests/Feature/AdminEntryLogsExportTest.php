@@ -141,15 +141,15 @@ class AdminEntryLogsExportTest extends TestCase
             $content
         );
         $this->assertStringContainsString(
-            '<tr><td style="mso-number-format:\@">MAR87654321</td><td>Juan Cruz</td><td>1</td><td>S1A1</td><td>8:00 AM</td><td>5:00 PM</td><td>granted</td><td>2026-11-20</td><td>N/A</td></tr>',
+            '<tr><td style="mso-number-format:\@">MAR87654321</td><td>Juan Cruz</td><td>1</td><td>S1A1</td><td>8:00:00 AM</td><td>5:00:00 PM</td><td>granted</td><td>2026-11-20</td><td>N/A</td></tr>',
             $content
         );
         $this->assertStringContainsString(
-            '<tr><td style="mso-number-format:\@">ENG12345678</td><td>Maria Santos</td><td>2</td><td>S3B1</td><td>9:30 AM</td><td></td><td>denied</td><td>2026-11-21</td><td>Lost RFID</td></tr>',
+            '<tr><td style="mso-number-format:\@">ENG12345678</td><td>Maria Santos</td><td>2</td><td>S3B1</td><td>9:30:00 AM</td><td></td><td>denied</td><td>2026-11-21</td><td>Lost RFID</td></tr>',
             $content
         );
         $this->assertStringContainsString(
-            '<tr><td style="mso-number-format:\@"></td><td>Pedro Pan</td><td></td><td></td><td>10:15 AM</td><td></td><td>granted</td><td>2026-11-22</td><td>N/A</td></tr>',
+            '<tr><td style="mso-number-format:\@"></td><td>Pedro Pan</td><td></td><td></td><td>10:15:00 AM</td><td></td><td>granted</td><td>2026-11-22</td><td>N/A</td></tr>',
             $content
         );
         $this->assertStringContainsString('</tbody></table>', $content);

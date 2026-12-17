@@ -130,6 +130,7 @@ class GsmSmsFlowTest extends TestCase
             'amount' => 100,
             'carrier' => 'Globe',
             'description' => 'Regular load',
+            'expires_at' => '2027-01-10',
             'source' => 'sms',
             'reference' => 'sms-12345',
         ])
@@ -141,6 +142,7 @@ class GsmSmsFlowTest extends TestCase
         $this->assertSame('Globe', $load->carrier);
         $this->assertSame('100.00', number_format((float) $load->amount, 2, '.', ''));
         $this->assertSame('Regular load', $load->description);
+        $this->assertSame('2027-01-10', $load->expires_at->toDateString());
         $this->assertSame('GSM Modem', $load->recorded_by);
         $this->assertSame('sms', $load->source);
         $this->assertSame('sms-12345', $load->source_ref);

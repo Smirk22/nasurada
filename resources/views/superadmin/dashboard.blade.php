@@ -196,6 +196,66 @@
 
             <!-- Load History -->
             <section id="tab-loads" class="hidden flex-col gap-4">
+                @php
+                    $latestLoad = $simLoads->first();
+                    $latestExpiry = $latestLoad?->expires_at;
+                    $latestDays = $latestExpiry
+                        ? (int) floor((strtotime($latestExpiry->toDateString()) - strtotime(today()->toDateString())) / 86400)
+                        : null;
+                @endphp
+
+                <!-- SIM Load Expiry view -->
+                <div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-4">
+                    <div class="flex flex-wrap justify-between items-start gap-3">
+                        <div>
+                            <h2 class="text-lg font-bold text-gray-800">SIM Load Expiry</h2>
+                            <p class="text-xs text-gray-500">When the latest recorded SIM load will expire.</p>
+                        </div>
+                        @if($latestExpiry !== null)
+                            <span class="rounded-full px-3 py-1 text-xs font-bold {{ $latestDays < 0 ? 'bg-red-100 text-red-700' : ($latestDays <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700') }}">
+                                {{ $latestDays < 0 ? 'Expired' : ($latestDays === 0 ? 'Expires today' : 'Expires in '.$latestDays.' day'.($latestDays === 1 ? '' : 's')) }}
+                            </span>
+                        @else
+                            <span class="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-500">No expiry set</span>
+                        @endif
+                    </div>
+
+                    @if($latestLoad)
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                                <p class="text-[11px] font-semibold uppercase text-gray-500">Latest Load</p>
+                                <p class="mt-1 text-sm font-bold text-gray-800">₱{{ number_format((float) $latestLoad->amount, 2) }} &middot; {{ $latestLoad->carrier }}</p>
+                                <p class="text-[11px] text-gray-400">{{ $latestLoad->loaded_at?->format('M j, Y g:i A') }}</p>
+                            </div>
+                            <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                                <p class="text-[11px] font-semibold uppercase text-gray-500">Expiry Date</p>
+                                @if($latestExpiry)
+                                    <p class="mt-1 text-sm font-bold {{ $latestDays < 0 ? 'text-red-600' : ($latestDays <= 3 ? 'text-amber-700' : 'text-emerald-700') }}">{{ $latestExpiry->format('M j, Y') }}</p>
+                                    <p class="text-[11px] text-gray-400">{{ $latestDays < 0 ? abs($latestDays).' day'.(abs($latestDays) === 1 ? '' : 's').' ago' : 'in '.$latestDays.' day'.($latestDays === 1 ? '' : 's') }}</p>
+                                @else
+                                    <p class="mt-1 text-sm font-bold text-gray-400">Not set</p>
+                                    <p class="text-[11px] text-gray-400">Use the Expires column below to set it.</p>
+                                @endif
+                            </div>
+                            <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                                <p class="text-[11px] font-semibold uppercase text-gray-500">Load / Promo</p>
+                                <p class="mt-1 text-sm font-bold text-gray-800">{{ $latestLoad->description ?: '—' }}</p>
+                            </div>
+                            <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                                <p class="text-[11px] font-semibold uppercase text-gray-500">Recorded By</p>
+                                <p class="mt-1 text-sm font-bold text-gray-800">{{ $latestLoad->recorded_by ?: '—' }}</p>
+                            </div>
+                        </div>
+                        @if($latestDays !== null && $latestDays <= 3)
+                            <div class="rounded-xl border px-3 py-2 text-xs {{ $latestDays < 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-900' }}">
+                                {{ $latestDays < 0 ? 'The latest SIM load has expired. Record the new load or update the expiry date.' : 'The latest SIM load will expire soon. Reload or set the new expiry date.' }}
+                            </div>
+                        @endif
+                    @else
+                        <p class="text-sm text-gray-400">No SIM load records yet. Record a load to see its expiry here.</p>
+                    @endif
+                </div>
+
                 <div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-4">
                     <div class="flex flex-wrap justify-between items-start gap-3">
                         <div>
@@ -208,7 +268,7 @@
                         </div>
                     </div>
 
-                    <form method="POST" action="{{ route('superadmin.loads.store') }}" class="rounded-xl border border-gray-100 bg-gray-50 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                    <form method="POST" action="{{ route('superadmin.loads.store') }}" class="rounded-xl border border-gray-100 bg-gray-50 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
                         @csrf
                         <div>
                             <label for="load_loaded_at" class="block text-xs font-semibold text-gray-600 uppercase mb-1">When Loaded</label>
@@ -232,6 +292,10 @@
                             <input type="text" id="load_description" name="description" maxlength="255" placeholder="e.g., Regular load, Magic Data" value="{{ old('description') }}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                         </div>
                         <div>
+                            <label for="load_expires_at" class="block text-xs font-semibold text-gray-600 uppercase mb-1">Expires On <span class="font-normal normal-case text-gray-400">(optional)</span></label>
+                            <input type="date" id="load_expires_at" name="expires_at" value="{{ old('expires_at') }}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div>
                             <button type="submit" class="w-full px-4 py-2 bg-ieti-green hover:bg-green-800 text-white rounded-lg text-sm font-semibold">Save Load Record</button>
                         </div>
                     </form>
@@ -250,20 +314,23 @@
                                     <th class="p-3">Carrier</th>
                                     <th class="p-3">Load Amount</th>
                                     <th class="p-3">Load / Promo</th>
+                                    <th class="p-3">Expires</th>
                                     <th class="p-3">Recorded By</th>
                                     <th class="p-3 text-center">Actions</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 text-sm">
                                 @forelse($simLoads as $simLoad)
-                                    @php($carrierClass = match($simLoad->carrier) {
-                                        'Globe' => 'bg-blue-100 text-blue-800',
-                                        'Smart' => 'bg-red-100 text-red-800',
-                                        'DITO' => 'bg-yellow-100 text-yellow-800',
-                                        'TNT' => 'bg-orange-100 text-orange-800',
-                                        'GOMO' => 'bg-purple-100 text-purple-800',
-                                        default => 'bg-gray-100 text-gray-700',
-                                    })
+                                    @php
+                                        $carrierClass = match($simLoad->carrier) {
+                                            'Globe' => 'bg-blue-100 text-blue-800',
+                                            'Smart' => 'bg-red-100 text-red-800',
+                                            'DITO' => 'bg-yellow-100 text-yellow-800',
+                                            'TNT' => 'bg-orange-100 text-orange-800',
+                                            'GOMO' => 'bg-purple-100 text-purple-800',
+                                            default => 'bg-gray-100 text-gray-700',
+                                        };
+                                    @endphp
                                     <tr class="hover:bg-gray-50 transition">
                                         <td class="p-3 text-gray-700">{{ $simLoad->loaded_at?->format('M j, Y g:i A') }}</td>
                                         <td class="p-3">
@@ -271,6 +338,28 @@
                                         </td>
                                         <td class="p-3 font-semibold text-gray-800">₱{{ number_format((float) $simLoad->amount, 2) }}</td>
                                         <td class="p-3 text-gray-600">{{ $simLoad->description ?: '—' }}</td>
+                                        <td class="p-3">
+                                            @php
+                                                $rowExpiry = $simLoad->expires_at;
+                                                $rowDays = $rowExpiry
+                                                    ? (int) floor((strtotime($rowExpiry->toDateString()) - strtotime(today()->toDateString())) / 86400)
+                                                    : null;
+                                            @endphp
+                                            @if($rowExpiry)
+                                                <div class="text-xs font-semibold text-gray-800">{{ $rowExpiry->format('M j, Y') }}</div>
+                                                <span class="inline-block mt-1 px-2 py-0.5 text-[11px] font-semibold rounded-full {{ $rowDays < 0 ? 'bg-red-100 text-red-700' : ($rowDays <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800') }}">
+                                                    {{ $rowDays < 0 ? 'Expired' : ($rowDays === 0 ? 'Expires today' : 'In '.$rowDays.' day'.($rowDays === 1 ? '' : 's')) }}
+                                                </span>
+                                            @else
+                                                <span class="text-xs text-gray-400">No expiry set</span>
+                                            @endif
+                                            <form method="POST" action="{{ route('superadmin.loads.expiry', $simLoad) }}" class="flex items-center gap-1 mt-1.5">
+                                                @csrf
+                                                @method('PATCH')
+                                                <input type="date" name="expires_at" value="{{ $simLoad->expires_at?->toDateString() }}" class="border border-gray-200 rounded px-1.5 py-0.5 text-[11px]" aria-label="Expiry date for {{ $simLoad->carrier }} load">
+                                                <button type="submit" class="text-[11px] font-semibold text-blue-600 hover:text-blue-800">Save</button>
+                                            </form>
+                                        </td>
                                         <td class="p-3 text-xs text-gray-500">{{ $simLoad->recorded_by ?: '—' }}</td>
                                         <td class="p-3 text-center">
                                             <form action="{{ route('superadmin.loads.destroy', $simLoad) }}" method="POST" class="inline" onsubmit="return confirm('Delete this load record?');">
@@ -282,7 +371,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" class="p-6 text-center text-sm text-gray-400">No SIM load records yet. Add the first load above.</td>
+                                        <td colspan="7" class="p-6 text-center text-sm text-gray-400">No SIM load records yet. Add the first load above.</td>
                                     </tr>
                                 @endforelse
                             </tbody>
@@ -333,7 +422,7 @@
                             <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Event</label>
                             <select name="sms_event" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
                                 <option value="">All events</option>
-                                @foreach(['entry' => 'Entry', 'exit' => 'Exit'] as $value => $label)
+                                @foreach(['entry' => 'Entry', 'exit' => 'Exit', 'auto_timeout' => 'Auto timeout'] as $value => $label)
                                     <option value="{{ $value }}" @selected($smsFilters['event'] === $value)>{{ $label }}</option>
                                 @endforeach
                             </select>
@@ -383,7 +472,7 @@
                                         <td class="p-3 text-xs text-gray-600 whitespace-nowrap">{{ $sms->sent_at?->format('M j, Y g:i A') }}</td>
                                         <td class="p-3 text-gray-700">{{ $sms->student ? trim($sms->student->first_name.' '.$sms->student->last_name) : '—' }}</td>
                                         <td class="p-3 font-mono text-xs text-gray-600">{{ $sms->recipient }}</td>
-                                        <td class="p-3 text-gray-600">{{ $sms->event ? ucfirst($sms->event) : '—' }}</td>
+                                        <td class="p-3 text-gray-600">{{ $sms->event ? ucfirst(str_replace('_', ' ', $sms->event)) : '—' }}</td>
                                         <td class="p-3 text-xs font-semibold uppercase text-gray-500">{{ $sms->channel ?: '—' }}</td>
                                         <td class="p-3">
                                             <span class="px-2 py-1 text-xs font-semibold rounded-full {{ $smsStatus === 'sent' ? 'bg-emerald-100 text-emerald-800' : ($smsStatus === 'failed' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800') }}">{{ ucfirst($smsStatus) }}</span>

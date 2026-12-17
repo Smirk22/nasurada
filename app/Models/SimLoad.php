@@ -17,6 +17,7 @@ class SimLoad extends Model
         'carrier',
         'amount',
         'description',
+        'expires_at',
         'recorded_by',
         'source',
         'source_ref',
@@ -26,6 +27,7 @@ class SimLoad extends Model
     {
         return [
             'loaded_at' => 'datetime',
+            'expires_at' => 'date',
             'amount' => 'decimal:2',
         ];
     }

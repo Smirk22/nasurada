@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\ActivityLog;
 use App\Models\EntryLog;
+use App\Services\GsmSmsService;
 use Illuminate\Console\Command;
 
 class AutoTimeoutOpenEntries extends Command
@@ -12,7 +13,7 @@ class AutoTimeoutOpenEntries extends Command
 
     protected $description = 'Automatically time out students who timed in but did not time out (e.g., at school closing time).';
 
-    public function handle(): int
+    public function handle(GsmSmsService $gsmSms): int
     {
         $date = $this->option('date') ?: now()->toDateString();
         $time = $this->option('time') ?: '22:00:00';
@@ -24,7 +25,8 @@ class AutoTimeoutOpenEntries extends Command
             ->whereNotNull('time_in')
             ->whereNull('time_out');
 
-        $count = (clone $query)->count();
+        $logs = (clone $query)->with('student')->get();
+        $count = $logs->count();
 
         if ($count === 0) {
             $this->info("No open entry logs to auto-timeout for {$date}.");
@@ -34,14 +36,23 @@ class AutoTimeoutOpenEntries extends Command
 
         $query->update(['time_out' => $time]);
 
+        // Let the parent/guardian know the student was automatically timed out.
+        $smsQueued = 0;
+
+        foreach ($logs as $log) {
+            if ($log->student && $gsmSms->queueAutoTimeoutNotification($log->student)) {
+                $smsQueued++;
+            }
+        }
+
         ActivityLog::create([
             'user_name' => 'System',
             'role' => 'System',
             'action' => 'Auto Timed Out Open Entries',
-            'details' => "Automatically timed out {$count} student entry log(s) for {$date} at {$time} (school closing).",
+            'details' => "Automatically timed out {$count} student entry log(s) for {$date} at {$time} (school closing). Queued {$smsQueued} parent SMS notice(s).",
         ]);
 
-        $this->info("Auto-timed out {$count} entry log(s) for {$date} at {$time}.");
+        $this->info("Auto-timed out {$count} entry log(s) for {$date} at {$time}. Queued {$smsQueued} parent SMS notice(s).");
 
         return self::SUCCESS;
     }

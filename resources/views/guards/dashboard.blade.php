@@ -357,12 +357,12 @@
 
                                         <!-- Time In -->
                                         <td class="text-dark">
-                                            {{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->timezone(config('app.timezone'))->format('g:i A') : '-' }}
+                                            {{ $log->time_in ? \Carbon\Carbon::parse($log->time_in)->timezone(config('app.timezone'))->format('g:i:s A') : '-' }}
                                         </td>
 
                                         <!-- Time Out -->
                                         <td class="text-muted">
-                                            {{ $log->time_out ? \Carbon\Carbon::parse($log->time_out)->timezone(config('app.timezone'))->format('g:i A') : '-' }}
+                                            {{ $log->time_out ? \Carbon\Carbon::parse($log->time_out)->timezone(config('app.timezone'))->format('g:i:s A') : '-' }}
                                         </td>
 
                                         <!-- Status -->

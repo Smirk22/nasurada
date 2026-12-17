@@ -251,6 +251,7 @@ class SuperAdminController extends Controller
             'carrier' => ['required', 'string', Rule::in(self::SIM_CARRIERS)],
             'amount' => ['required', 'numeric', 'min:1', 'max:100000'],
             'description' => ['nullable', 'string', 'max:255'],
+            'expires_at' => ['nullable', 'date'],
         ], [
             'loaded_at.required' => 'Enter when the SIM load was made.',
             'loaded_at.date' => 'Enter a valid date and time for the load.',
@@ -260,15 +261,20 @@ class SuperAdminController extends Controller
             'amount.numeric' => 'The load amount must be a number.',
             'amount.min' => 'The load amount must be at least 1.',
             'amount.max' => 'The load amount is too large.',
+            'expires_at.date' => 'Enter a valid expiry date for the load.',
         ]);
 
         $loadedAt = Carbon::parse($validated['loaded_at']);
+        $expiresAt = filled($validated['expires_at'] ?? null)
+            ? Carbon::parse($validated['expires_at'])->toDateString()
+            : null;
 
         SimLoad::create([
             'loaded_at' => $loadedAt,
             'carrier' => $validated['carrier'],
             'amount' => $validated['amount'],
             'description' => filled($validated['description'] ?? null) ? trim($validated['description']) : null,
+            'expires_at' => $expiresAt,
             'recorded_by' => auth()->user()->username ?? 'superadmin',
             'source' => 'manual',
         ]);
@@ -276,7 +282,8 @@ class SuperAdminController extends Controller
         ActivityLog::log(
             'Recorded SIM Load',
             'Recorded ₱'.number_format((float) $validated['amount'], 2).' '.$validated['carrier']
-                .' SIM load for '.$loadedAt->format('M j, Y g:i A').'.'
+                .' SIM load for '.$loadedAt->format('M j, Y g:i A')
+                .($expiresAt ? ' (expires '.Carbon::parse($expiresAt)->format('M j, Y').')' : '').'.'
         );
 
         return redirect()->to(route('superadmin.dashboard').'#loads')
@@ -294,6 +301,33 @@ class SuperAdminController extends Controller
 
         return redirect()->to(route('superadmin.dashboard').'#loads')
             ->with('success', 'SIM load record removed from Load History.');
+    }
+
+    /**
+     * Set or clear the expiry date of a recorded SIM load.
+     */
+    public function updateSimLoadExpiry(Request $request, SimLoad $simLoad): RedirectResponse
+    {
+        $validated = $request->validate([
+            'expires_at' => ['nullable', 'date'],
+        ], [
+            'expires_at.date' => 'Enter a valid expiry date for the load.',
+        ]);
+
+        $expiresAt = filled($validated['expires_at'] ?? null)
+            ? Carbon::parse($validated['expires_at'])->toDateString()
+            : null;
+
+        $simLoad->update(['expires_at' => $expiresAt]);
+
+        ActivityLog::log(
+            'Updated SIM Load Expiry',
+            'Set expiry for ₱'.number_format((float) $simLoad->amount, 2).' '.$simLoad->carrier.' load to '
+                .($expiresAt ? Carbon::parse($expiresAt)->format('M j, Y') : 'none').'.'
+        );
+
+        return redirect()->to(route('superadmin.dashboard').'#loads')
+            ->with('success', 'SIM load expiry updated.');
     }
 
     /**
@@ -385,7 +419,7 @@ class SuperAdminController extends Controller
                     echo '<td>'.$escape($log->sent_at?->format('M j, Y g:i A')).'</td>';
                     echo '<td>'.$escape($studentName).'</td>';
                     echo '<td style="mso-number-format:\@">'.$escape($log->recipient).'</td>';
-                    echo '<td>'.$escape(ucfirst((string) ($log->event ?: '—'))).'</td>';
+                    echo '<td>'.$escape(ucfirst(str_replace('_', ' ', (string) ($log->event ?: '—')))).'</td>';
                     echo '<td>'.$escape(strtoupper((string) ($log->channel ?: '—'))).'</td>';
                     echo '<td>'.$escape((string) ($log->status ?: '—')).'</td>';
                     echo '<td>'.$escape($log->message).'</td>';
@@ -444,7 +478,7 @@ class SuperAdminController extends Controller
                 fn ($query) => $query->where('status', $filters['status'])
             )
             ->when(
-                in_array($filters['event'], [SentMessage::EVENT_ENTRY, SentMessage::EVENT_EXIT], true),
+                in_array($filters['event'], [SentMessage::EVENT_ENTRY, SentMessage::EVENT_EXIT, SentMessage::EVENT_AUTO_TIMEOUT], true),
                 fn ($query) => $query->where('event', $filters['event'])
             )
             ->when(

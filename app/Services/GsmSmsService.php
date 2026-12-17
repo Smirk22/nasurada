@@ -21,9 +21,8 @@ class GsmSmsService
 
         $message = sprintf(
             'Hi %s, your RFID was scanned at %s on %s. Entry granted.',
-            $student->first_name,
-            $student->last_name,
-            $now->format('g:i A'),
+            $student->full_name,
+            $now->format('g:i:s A'),
             $now->format('F j, Y')
         );
 
@@ -42,13 +41,55 @@ class GsmSmsService
 
         $message = sprintf(
             'Hi %s, your RFID was scanned at %s on %s. Exit recorded.',
-            $student->first_name,
-            $student->last_name,
-            $now->format('g:i A'),
+            $student->full_name,
+            $now->format('g:i:s A'),
             $now->format('F j, Y')
         );
 
         return $this->buildPayload($student, $message, SentMessage::EVENT_EXIT, $now);
+    }
+
+    /**
+     * Queue a closing-hours notice when a student was still timed in and got
+     * automatically timed out. It waits in the GSM outbox for the modem.
+     */
+    public function queueAutoTimeoutNotification(Student $student): ?SentMessage
+    {
+        $greeting = now()->hour < 12 ? 'Good am' : 'Good pm';
+
+        $message = $greeting.', your child has not timed out so he was automatically timed out at closing hours.';
+
+        return $this->queueOutboxMessage($student, $message, SentMessage::EVENT_AUTO_TIMEOUT);
+    }
+
+    private function queueOutboxMessage(Student $student, string $message, string $event): ?SentMessage
+    {
+        $recipient = $this->normalizeRecipient((string) $student->phone_number);
+
+        if ($recipient === '') {
+            return null;
+        }
+
+        try {
+            return SentMessage::create([
+                'student_id' => $student->id,
+                'recipient' => $recipient,
+                'message' => $message,
+                'channel' => SentMessage::CHANNEL_GSM,
+                'status' => SentMessage::STATUS_QUEUED,
+                'event' => $event,
+                'sent_at' => now(),
+                // Left null so the GSM modem claims it from the outbox endpoint.
+                'dispatched_at' => null,
+            ]);
+        } catch (Throwable $exception) {
+            Log::warning('Could not queue the GSM SMS notification.', [
+                'student_id' => $student->id,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     /**

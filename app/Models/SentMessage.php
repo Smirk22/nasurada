@@ -26,6 +26,8 @@ class SentMessage extends Model
 
     public const EVENT_EXIT = 'exit';
 
+    public const EVENT_AUTO_TIMEOUT = 'auto_timeout';
+
     protected $fillable = [
         'student_id',
         'recipient',

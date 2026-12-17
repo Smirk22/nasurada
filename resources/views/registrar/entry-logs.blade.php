@@ -727,15 +727,16 @@
         // Show them as 12-hour Philippine time, e.g. "8:25 PM" instead of "20:25:19".
         function formatTime(timeStr) {
             const text = String(timeStr || '');
-            const match = text.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+            const match = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
 
             if (!match) return text ? escapeHtml(text) : '-';
 
             let hours = Number(match[1]);
             const suffix = hours >= 12 ? 'PM' : 'AM';
+            const seconds = match[3] || '00';
             hours = hours % 12 || 12;
 
-            return `${hours}:${match[2]} ${suffix}`;
+            return `${hours}:${match[2]}:${seconds} ${suffix}`;
         }
 
         function escapeHtml(value) {

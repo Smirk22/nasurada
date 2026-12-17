@@ -70,6 +70,7 @@ Route::middleware(['auth', 'role:SuperAdmin'])->prefix('superadmin')->name('supe
     Route::delete('/users/{user}', [SuperAdminController::class, 'destroyUser'])->name('users.destroy');
 
     Route::post('/loads', [SuperAdminController::class, 'storeSimLoad'])->name('loads.store');
+    Route::patch('/loads/{simLoad}/expiry', [SuperAdminController::class, 'updateSimLoadExpiry'])->name('loads.expiry');
     Route::delete('/loads/{simLoad}', [SuperAdminController::class, 'destroySimLoad'])->name('loads.destroy');
 
     Route::post('/gsm/low-balance-threshold', [SuperAdminController::class, 'updateGsmThreshold'])->name('gsm.threshold');
