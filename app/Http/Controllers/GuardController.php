@@ -485,6 +485,23 @@ class GuardController extends Controller
     }
 
     /**
+     * Reset how many tap days this student has used on their temporary pass so
+     * they can scan up to MAX_TAP_DAYS days again. Existing entry logs are kept.
+     */
+    public function studentTemporaryPassReset(StudentTemporaryPass $studentPass): RedirectResponse
+    {
+        $this->authorizeGuardAccess();
+
+        $studentPass->update(['tap_reset_at' => now()]);
+
+        return redirect()->back()->with(
+            'success',
+            "Tap days for {$studentPass->student_name} were reset. They can scan up to "
+                .StudentTemporaryPass::MAX_TAP_DAYS.' temporary pass days again.'
+        );
+    }
+
+    /**
      * Display visitor temporary pass registration and the full pass list.
      */
     public function visitorTemporaryPass()

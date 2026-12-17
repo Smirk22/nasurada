@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\NormalizesPassCredentials;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +29,7 @@ class StudentTemporaryPass extends Model
         'visiting_department',
         'reason',
         'registered_at',
+        'tap_reset_at',
         'rfid_tag',
         'removed_at',
         'photo_verified_at',
@@ -38,6 +40,7 @@ class StudentTemporaryPass extends Model
     {
         return [
             'registered_at' => 'datetime',
+            'tap_reset_at' => 'datetime',
             'removed_at' => 'datetime',
             'photo_verified_at' => 'datetime',
         ];
@@ -116,12 +119,65 @@ class StudentTemporaryPass extends Model
             return 0;
         }
 
+        $resetAt = self::latestTapResetAt($studentId, $names);
+
         return (int) EntryLog::query()
             ->where('pass_type', EntryLog::PASS_STUDENT_TEMPORARY)
             ->where('status', 'granted')
             ->whereIn('pass_holder_key', $keys)
+            ->when($resetAt, fn ($query) => $query->where('created_at', '>=', $resetAt))
             ->distinct()
             ->count('date');
+    }
+
+    /**
+     * Latest tap-day reset recorded for a student (matching the student record
+     * or one of the legacy pass holder names).
+     *
+     * @param  iterable<int, string|null>  $names
+     */
+    public static function latestTapResetAt(?int $studentId, iterable $names = []): ?CarbonInterface
+    {
+        $nameKeys = collect($names)
+            ->map(fn ($name) => self::normalizeName($name))
+            ->filter()
+            ->unique();
+
+        $latest = self::query()
+            ->whereNotNull('tap_reset_at')
+            ->get(['student_id', 'student_name', 'tap_reset_at'])
+            ->filter(function (StudentTemporaryPass $pass) use ($studentId, $nameKeys) {
+                if ($studentId && (int) $pass->student_id === (int) $studentId) {
+                    return true;
+                }
+
+                return $nameKeys->contains(self::normalizeName($pass->student_name));
+            })
+            ->max(fn (StudentTemporaryPass $pass) => $pass->tap_reset_at?->getTimestamp());
+
+        return $latest ? \Illuminate\Support\Carbon::createFromTimestamp((int) $latest) : null;
+    }
+
+    /**
+     * Latest tap-day reset recorded for an entry log holder key
+     * ("student:ID" for new passes, normalized name for legacy passes).
+     */
+    public static function latestTapResetForHolderKey(?string $holderKey): ?CarbonInterface
+    {
+        if ($holderKey === null || $holderKey === '') {
+            return null;
+        }
+
+        $latest = self::query()
+            ->whereNotNull('tap_reset_at')
+            ->get(['id', 'student_id', 'student_name', 'tap_reset_at'])
+            ->filter(function (StudentTemporaryPass $pass) use ($holderKey) {
+                return $pass->holderKey() === $holderKey
+                    || self::normalizeName($pass->student_name) === $holderKey;
+            })
+            ->max(fn (StudentTemporaryPass $pass) => $pass->tap_reset_at?->getTimestamp());
+
+        return $latest ? \Illuminate\Support\Carbon::createFromTimestamp((int) $latest) : null;
     }
 
     /**
@@ -152,6 +208,47 @@ class StudentTemporaryPass extends Model
             ->whereNotNull('time_in')
             ->whereNotNull('time_out')
             ->exists();
+    }
+
+    /**
+     * Holder keys (student:ID or normalized legacy name) of temporary passes
+     * whose holder name, ID, tag, or linked student record matches the term.
+     * Entry log searches use these keys instead of joining by RFID tag,
+     * because tags are recycled between students.
+     *
+     * @param  callable|null  $constraint  Optional extra query constraint on the pass query.
+     * @return array<int, string>
+     */
+    public static function holderKeysMatching(?string $term = null, ?callable $constraint = null): array
+    {
+        $query = self::query();
+
+        if ($constraint) {
+            $constraint($query);
+        }
+
+        if ($term !== null && $term !== '') {
+            $query->where(function ($query) use ($term) {
+                $query->where('student_name', 'like', '%'.$term.'%')
+                    ->orWhere('id_number', 'like', '%'.$term.'%')
+                    ->orWhere('rfid_tag', 'like', '%'.$term.'%')
+                    ->orWhereHas('student', function ($studentQuery) use ($term) {
+                        $studentQuery->where('first_name', 'like', '%'.$term.'%')
+                            ->orWhere('middle_name', 'like', '%'.$term.'%')
+                            ->orWhere('last_name', 'like', '%'.$term.'%')
+                            ->orWhere('suffix', 'like', '%'.$term.'%')
+                            ->orWhere('student_number', 'like', '%'.$term.'%');
+                    });
+            });
+        }
+
+        return $query
+            ->get()
+            ->map(fn (StudentTemporaryPass $pass) => $pass->holderKey())
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\EntryLog;
 use App\Models\Student;
+use App\Models\StudentTemporaryPass;
 use Illuminate\Http\Request;
 
 class EntryLogController extends Controller
@@ -73,10 +74,16 @@ class EntryLogController extends Controller
 
         $studentPasses = (clone $baseQuery)
             ->where('pass_type', EntryLog::PASS_STUDENT_TEMPORARY)
-            ->whereHas('studentTemporaryPass', function ($query) use ($search) {
-                if ($search !== '') {
-                    $query->where('student_name', 'like', '%'.$search.'%');
-                }
+            ->when($search !== '', function ($query) use ($search) {
+                $holderKeys = StudentTemporaryPass::holderKeysMatching($search);
+
+                $query->where(function ($query) use ($search, $holderKeys) {
+                    $query->where('pass_holder_name', 'like', '%'.$search.'%');
+
+                    if ($holderKeys !== []) {
+                        $query->orWhereIn('pass_holder_key', $holderKeys);
+                    }
+                });
             })
             ->with('studentTemporaryPass')
             ->orderByDesc('date')

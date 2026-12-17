@@ -202,6 +202,57 @@ class StudentTemporaryPassTapLimitTest extends TestCase
         }
     }
 
+    public function test_reset_button_clears_tap_days_and_allows_the_student_to_scan_again(): void
+    {
+        $guard = $this->guard();
+        $student = $this->student();
+        $start = Carbon::parse('2026-06-20 07:00:00');
+
+        try {
+            for ($day = 0; $day < 3; $day++) {
+                Carbon::setTestNow($start->copy()->addDays($day));
+
+                $this->registerPass($guard, $student)->assertSessionHasNoErrors();
+                $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertJsonPath('action', 'time_in');
+                $this->postJson('/api/rfid-scan', ['uid' => 'TAP-DAY-TAG'])->assertJsonPath('action', 'time_out');
+            }
+
+            $pass = StudentTemporaryPass::where('student_id', $student->id)->sole();
+            $this->assertSame(3, $pass->tapDaysUsed());
+
+            // Next day: the 3-day limit refuses another registration.
+            Carbon::setTestNow($start->copy()->addDays(3));
+            $this->registerPass($guard, $student)->assertSessionHasErrors('student_id');
+
+            // The list shows the Reset button; pressing it clears the used days.
+            $this->actingAs($guard)
+                ->get('/Security/visitors')
+                ->assertOk()
+                ->assertSee('Reset');
+
+            $this->actingAs($guard)
+                ->post("/Security/student-temporary-passes/{$pass->id}/reset")
+                ->assertRedirect();
+
+            $this->assertSame(0, $pass->fresh()->tapDaysUsed());
+
+            // The student can now be registered again and scanned.
+            Carbon::setTestNow($start->copy()->addDays(3)->addMinute());
+
+            $this->registerPass($guard, $student, ['rfid_tag' => 'AFTER-RESET-TAG'])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+
+            $this->postJson('/api/rfid-scan', ['uid' => 'AFTER-RESET-TAG'])->assertJsonPath('action', 'time_in');
+            $this->postJson('/api/rfid-scan', ['uid' => 'AFTER-RESET-TAG'])->assertJsonPath('action', 'time_out');
+
+            $this->assertSame(1, $pass->fresh()->tapDaysUsed());
+            $this->assertSame(1, StudentTemporaryPass::tapDayCountForStudent($student->id, ['Student Limit']));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_student_temporary_pass_list_shows_tap_days(): void
     {
         $guard = $this->guard();

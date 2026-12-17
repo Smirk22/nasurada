@@ -84,13 +84,25 @@ class EntryLog extends Model
             return null;
         }
 
-        return (int) self::query()
+        $query = self::query()
             ->where('pass_type', self::PASS_STUDENT_TEMPORARY)
             ->where('status', 'granted')
             ->where('pass_holder_key', $this->pass_holder_key)
-            ->whereDate('date', '<=', $this->date)
-            ->distinct()
-            ->count('date');
+            ->whereDate('date', '<=', $this->date);
+
+        // After a guard resets a student's tap days, scans in the new cycle
+        // count from Day 1 again; older logs keep their historical day number.
+        $resetAt = StudentTemporaryPass::latestTapResetForHolderKey($this->pass_holder_key);
+
+        if ($resetAt) {
+            if ($this->created_at && $this->created_at->greaterThanOrEqualTo($resetAt)) {
+                $query->where('created_at', '>=', $resetAt);
+            } else {
+                $query->where('created_at', '<=', $resetAt);
+            }
+        }
+
+        return (int) $query->distinct()->count('date');
     }
 
     /**

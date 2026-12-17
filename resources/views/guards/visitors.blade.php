@@ -435,19 +435,27 @@
                                             {{ ($pass->registered_at ?? $pass->created_at)?->timezone(config('app.timezone'))->format('M j, Y g:i A') }}
                                         </td>
                                         <td class="pe-4 text-end">
-                                            @if($pass->isActive())
-                                                <form action="{{ route('guard.student-temporary-pass.destroy', $pass) }}" method="POST"
+                                            <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                                <form action="{{ route('guard.student-temporary-pass.reset', $pass) }}" method="POST"
                                                       class="d-inline"
-                                                      onsubmit="return confirm('Remove this student temporary pass? Their RFID tag will be released and treated as unregistered until it is assigned again.');">
+                                                      onsubmit="return confirm('Reset the tap days for this student? They will be able to scan up to {{ $maxTapDays }} temporary pass days again.');">
                                                     @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="btn btn-sm btn-outline-danger">
-                                                        <i class="bi bi-person-dash me-1"></i>Remove
+                                                    <button type="submit" class="btn btn-sm btn-outline-warning" title="Reset tap days used">
+                                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
                                                     </button>
                                                 </form>
-                                            @else
-                                                <span class="text-muted small">—</span>
-                                            @endif
+                                                @if($pass->isActive())
+                                                    <form action="{{ route('guard.student-temporary-pass.destroy', $pass) }}" method="POST"
+                                                          class="d-inline"
+                                                          onsubmit="return confirm('Remove this student temporary pass? Their RFID tag will be released and treated as unregistered until it is assigned again.');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                            <i class="bi bi-person-dash me-1"></i>Remove
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </div>
                                         </td>
                                     </tr>
                                 @empty

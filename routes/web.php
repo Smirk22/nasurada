@@ -128,6 +128,7 @@ Route::middleware(['auth', 'role:Admin,Security'])->prefix('Security')->group(fu
     Route::get('/students/search', [GuardController::class, 'studentSearch'])->name('guard.students.search');
     Route::get('/visitors', [GuardController::class, 'visitors'])->name('guard.visitors.index');
     Route::delete('/student-temporary-passes/{studentPass}', [GuardController::class, 'studentTemporaryPassDestroy'])->name('guard.student-temporary-pass.destroy');
+    Route::post('/student-temporary-passes/{studentPass}/reset', [GuardController::class, 'studentTemporaryPassReset'])->name('guard.student-temporary-pass.reset');
     Route::delete('/visitors/{visitor}', [GuardController::class, 'visitorDestroy'])->name('guard.visitors.destroy');
     Route::get('/kiosk', [GuardController::class, 'kiosk'])->name('guard.kiosk');
     Route::get('/kiosk/latest', [GuardController::class, 'latestScan'])->name('guard.kiosk.latest');

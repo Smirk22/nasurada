@@ -26,12 +26,8 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('student_temporary_passes', function (Blueprint $table) {
-            $table->dropIndex(['rfid_tag']);
-        });
-
-        Schema::table('student_temporary_passes', function (Blueprint $table) {
-            $table->unique('rfid_tag');
-        });
+        // Once tags have been recycled, several passes can share the same
+        // rfid_tag, so the old unique index cannot be restored without
+        // deleting history. Keep the non-unique index instead.
     }
 };

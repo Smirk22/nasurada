@@ -226,6 +226,94 @@ class AdminEntryLogsExportTest extends TestCase
         $this->assertStringNotContainsString('Pedro Pan', $sectionContent);
     }
 
+    public function test_export_search_for_a_temp_pass_holder_ignores_students_who_shared_a_recycled_tag(): void
+    {
+        $admin = $this->admin();
+
+        $carlos = Student::create([
+            'student_number' => 'CAR12345678',
+            'first_name' => 'Carlos Andrei',
+            'last_name' => 'Reyes',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'status' => 'Enrolled',
+        ]);
+
+        $andrew = Student::create([
+            'student_number' => 'AND12345678',
+            'first_name' => 'Andrew',
+            'last_name' => 'Mapa',
+            'course' => 'BSIT',
+            'year_level' => 2,
+            'semester' => '1st Semester',
+            'section' => 'S3B1',
+            'status' => 'Enrolled',
+        ]);
+
+        // Both temporary passes used the same spare RFID tag at different times.
+        StudentTemporaryPass::create([
+            'student_id' => $carlos->id,
+            'student_name' => 'Carlos Andrei Reyes',
+            'id_type' => 'student_id',
+            'id_number' => 'CAR12345678',
+            'visiting_department' => 'registrar',
+            'reason' => 'loss_of_id',
+            'registered_at' => now()->subHour(),
+            'rfid_tag' => 'RECYCLED-TAG',
+            'removed_at' => now()->subMinutes(30),
+        ]);
+
+        StudentTemporaryPass::create([
+            'student_id' => $andrew->id,
+            'student_name' => 'Andrew Mapa',
+            'id_type' => 'student_id',
+            'id_number' => 'AND12345678',
+            'visiting_department' => 'registrar',
+            'reason' => 'loss_of_rfid',
+            'registered_at' => now(),
+            'rfid_tag' => 'RECYCLED-TAG',
+            'removed_at' => null,
+        ]);
+
+        EntryLog::create([
+            'card_uid' => 'RECYCLED-TAG',
+            'pass_type' => EntryLog::PASS_STUDENT_TEMPORARY,
+            'pass_holder_name' => 'Carlos Andrei Reyes',
+            'pass_holder_key' => 'student:'.$carlos->id,
+            'date' => '2026-12-13',
+            'time_in' => '08:00:00',
+            'time_out' => '08:05:00',
+            'status' => 'granted',
+        ]);
+
+        EntryLog::create([
+            'card_uid' => 'RECYCLED-TAG',
+            'pass_type' => EntryLog::PASS_STUDENT_TEMPORARY,
+            'pass_holder_name' => 'Andrew Mapa',
+            'pass_holder_key' => 'student:'.$andrew->id,
+            'date' => '2026-12-13',
+            'time_in' => '09:00:00',
+            'time_out' => '09:05:00',
+            'status' => 'granted',
+        ]);
+
+        $content = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['search' => 'Carlos Andrei Reyes']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('Carlos Andrei Reyes', $content);
+        $this->assertStringNotContainsString('Andrew Mapa', $content);
+
+        $yearContent = $this->actingAs($admin)
+            ->get(route('admin.reports.entry-logs.export', ['year' => 2]))
+            ->streamedContent();
+
+        $this->assertStringContainsString('Andrew Mapa', $yearContent);
+        $this->assertStringNotContainsString('Carlos Andrei Reyes', $yearContent);
+    }
+
     public function test_entry_log_picker_groups_students_visitors_temp_passes_and_includes_archived_students(): void
     {
         $this->createLogs();

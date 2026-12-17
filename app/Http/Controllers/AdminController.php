@@ -235,7 +235,9 @@ class AdminController extends Controller
                         continue;
                     }
 
-                    $query->where(function ($query) use ($term) {
+                    $holderKeys = StudentTemporaryPass::holderKeysMatching($term);
+
+                    $query->where(function ($query) use ($term, $holderKeys) {
                         $query->where('pass_holder_name', 'like', '%'.$term.'%')
                             ->orWhereHas('student', function ($studentQuery) use ($term) {
                                 $studentQuery->where('first_name', 'like', '%'.$term.'%')
@@ -244,30 +246,34 @@ class AdminController extends Controller
                                     ->orWhere('suffix', 'like', '%'.$term.'%')
                                     ->orWhere('student_number', 'like', '%'.$term.'%');
                             })
-                            ->orWhereHas('studentTemporaryPass.student', function ($studentQuery) use ($term) {
-                                $studentQuery->where('first_name', 'like', '%'.$term.'%')
-                                    ->orWhere('middle_name', 'like', '%'.$term.'%')
-                                    ->orWhere('last_name', 'like', '%'.$term.'%')
-                                    ->orWhere('suffix', 'like', '%'.$term.'%')
-                                    ->orWhere('student_number', 'like', '%'.$term.'%');
-                            })
-                            ->orWhereHas('studentTemporaryPass', function ($passQuery) use ($term) {
-                                $passQuery->where('student_name', 'like', '%'.$term.'%')
-                                    ->orWhere('id_number', 'like', '%'.$term.'%')
-                                    ->orWhere('rfid_tag', 'like', '%'.$term.'%');
-                            })
-                            ->orWhereHas('visitor', function ($visitorQuery) use ($term) {
-                                $visitorQuery->where('visitor_name', 'like', '%'.$term.'%')
-                                    ->orWhere('id_number', 'like', '%'.$term.'%')
-                                    ->orWhere('rfid_tag', 'like', '%'.$term.'%');
+                            ->orWhere(function ($visitorLogQuery) use ($term) {
+                                $visitorLogQuery->where('pass_type', EntryLog::PASS_VISITOR)
+                                    ->whereHas('visitor', function ($visitorQuery) use ($term) {
+                                        $visitorQuery->where('visitor_name', 'like', '%'.$term.'%')
+                                            ->orWhere('id_number', 'like', '%'.$term.'%')
+                                            ->orWhere('rfid_tag', 'like', '%'.$term.'%');
+                                    });
                             });
+
+                        // Temporary pass logs are matched by holder key (not by
+                        // RFID tag, which is recycled between students).
+                        if ($holderKeys !== []) {
+                            $query->orWhereIn('pass_holder_key', $holderKeys);
+                        }
                     });
                 }
             })
             ->when($studentNumber !== '', function ($query) use ($studentNumber) {
-                $query->where(function ($query) use ($studentNumber) {
-                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('student_number', $studentNumber))
-                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('student_number', $studentNumber));
+                $holderKeys = StudentTemporaryPass::holderKeysMatching(null, function ($passQuery) use ($studentNumber) {
+                    $passQuery->whereHas('student', fn ($studentQuery) => $studentQuery->where('student_number', $studentNumber));
+                });
+
+                $query->where(function ($query) use ($studentNumber, $holderKeys) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('student_number', $studentNumber));
+
+                    if ($holderKeys !== []) {
+                        $query->orWhereIn('pass_holder_key', $holderKeys);
+                    }
                 });
             })
             ->when($visitorId, function ($query) use ($visitorId) {
@@ -278,15 +284,29 @@ class AdminController extends Controller
                     ->where('pass_holder_key', $temporaryPassKey);
             })
             ->when($year, function ($query) use ($year) {
-                $query->where(function ($query) use ($year) {
-                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('year_level', $year))
-                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('year_level', $year));
+                $holderKeys = StudentTemporaryPass::holderKeysMatching(null, function ($passQuery) use ($year) {
+                    $passQuery->whereHas('student', fn ($studentQuery) => $studentQuery->where('year_level', $year));
+                });
+
+                $query->where(function ($query) use ($year, $holderKeys) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('year_level', $year));
+
+                    if ($holderKeys !== []) {
+                        $query->orWhereIn('pass_holder_key', $holderKeys);
+                    }
                 });
             })
             ->when($section !== '', function ($query) use ($section) {
-                $query->where(function ($query) use ($section) {
-                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('section', $section))
-                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('section', $section));
+                $holderKeys = StudentTemporaryPass::holderKeysMatching(null, function ($passQuery) use ($section) {
+                    $passQuery->whereHas('student', fn ($studentQuery) => $studentQuery->where('section', $section));
+                });
+
+                $query->where(function ($query) use ($section, $holderKeys) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('section', $section));
+
+                    if ($holderKeys !== []) {
+                        $query->orWhereIn('pass_holder_key', $holderKeys);
+                    }
                 });
             })
             ->orderByDesc('date')
@@ -353,7 +373,7 @@ class AdminController extends Controller
 
                     $name = $student
                         ? trim($student->first_name.' '.$student->last_name)
-                        : (string) ($studentPass->student_name ?? $visitor->visitor_name ?? '');
+                        : (string) ($log->pass_holder_name ?? $studentPass?->student_name ?? $visitor?->visitor_name ?? '');
 
                     fputcsv($handle, array_map(
                         fn ($value) => $this->csvValue($value),
