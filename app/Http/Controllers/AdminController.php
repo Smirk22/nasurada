@@ -340,20 +340,20 @@ class AdminController extends Controller
 
         ActivityLog::log(
             'Exported Entry Logs',
-            "Downloaded {$count} entry log(s) as a CSV file{$range}."
+            "Downloaded {$count} entry log(s) as an Excel file{$range}."
         );
 
-        $filename = 'entry_logs_'.now()->format('Ymd_His').'.csv';
+        $filename = 'entry_logs_'.now()->format('Ymd_His').'.xls';
 
         return response()->streamDownload(function () use ($query) {
-            $handle = fopen('php://output', 'w');
+            $escape = static function (string|int|float|null $value): string {
+                return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
+            };
 
-            if ($handle === false) {
-                throw new RuntimeException('Unable to open the CSV output stream.');
-            }
+            echo "\xEF\xBB\xBF"; // UTF-8 BOM for Excel
+            echo '<table border="1"><thead><tr>';
 
-            fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, [
+            foreach ([
                 'Student No',
                 'Name',
                 'Year',
@@ -363,9 +363,13 @@ class AdminController extends Controller
                 'Status',
                 'Date',
                 'Reason for access denied',
-            ]);
+            ] as $heading) {
+                echo '<th>'.$escape($heading).'</th>';
+            }
 
-            $query->chunk(500, function ($logs) use ($handle) {
+            echo '</tr></thead><tbody>';
+
+            $query->chunk(500, function ($logs) use ($escape) {
                 foreach ($logs as $log) {
                     $student = $log->student;
                     $studentPass = $log->pass_type === EntryLog::PASS_STUDENT_TEMPORARY ? $log->studentTemporaryPass : null;
@@ -375,24 +379,23 @@ class AdminController extends Controller
                         ? trim($student->first_name.' '.$student->last_name)
                         : (string) ($log->pass_holder_name ?? $studentPass?->student_name ?? $visitor?->visitor_name ?? '');
 
-                    fputcsv($handle, array_map(
-                        fn ($value) => $this->csvValue($value),
-                        [
-                            $student?->student_number,
-                            $name,
-                            $student?->year_level,
-                            $student?->section,
-                            $this->formatManilaTime($log->time_in),
-                            $this->formatManilaTime($log->time_out),
-                            $log->status,
-                            $log->date,
-                            $log->reason ?: 'N/A',
-                        ]
-                    ));
+                    echo '<tr>';
+                    echo '<td style="mso-number-format:\@">'.$escape($student?->student_number).'</td>';
+                    echo '<td>'.$escape($name).'</td>';
+                    echo '<td>'.$escape($student?->year_level).'</td>';
+                    echo '<td>'.$escape($student?->section).'</td>';
+                    echo '<td>'.$escape($this->formatManilaTime($log->time_in)).'</td>';
+                    echo '<td>'.$escape($this->formatManilaTime($log->time_out)).'</td>';
+                    echo '<td>'.$escape($log->status).'</td>';
+                    echo '<td>'.$escape($log->date).'</td>';
+                    echo '<td>'.$escape($log->reason ?: 'N/A').'</td>';
+                    echo '</tr>';
                 }
             });
+
+            echo '</tbody></table>';
         }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Type' => 'application/vnd.ms-excel; charset=UTF-8',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
             'X-Content-Type-Options' => 'nosniff',
         ]);
@@ -743,6 +746,7 @@ class AdminController extends Controller
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
+
 
     private function initialsForName(?string $name): string
     {

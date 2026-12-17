@@ -114,12 +114,12 @@ class AdminEntryLogsExportTest extends TestCase
             ->assertDontSee('id="entry_logs_type"', false)
             ->assertDontSee('id="entry_logs_from"', false)
             ->assertDontSee('id="entry_logs_to"', false)
-            ->assertSee('Export Entry Logs (CSV)')
+            ->assertSee('Export Entry Logs (Excel)')
             ->assertSee(route('admin.reports.summary.export'), false)
             ->assertSee('Export Reports (Excel)');
     }
 
-    public function test_admin_can_download_entry_logs_as_csv(): void
+    public function test_admin_can_download_entry_logs_as_excel(): void
     {
         $this->createLogs();
 
@@ -130,31 +130,29 @@ class AdminEntryLogsExportTest extends TestCase
 
         $disposition = (string) $response->headers->get('content-disposition');
         $this->assertStringContainsString('entry_logs_', $disposition);
-        $this->assertStringContainsString('.csv', $disposition);
-        $this->assertStringContainsString('text/csv', (string) $response->headers->get('content-type'));
+        $this->assertStringContainsString('.xls', $disposition);
+        $this->assertStringContainsString('application/vnd.ms-excel', (string) $response->headers->get('content-type'));
 
         $content = $response->streamedContent();
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
-
-        $lines = array_values(array_filter(
-            preg_split('/\r\n|\r|\n/', $content) ?: [],
-            fn (string $line) => trim($line) !== ''
-        ));
-        $lines[0] = preg_replace('/^\xEF\xBB\xBF/', '', $lines[0]);
-        $rows = array_map(fn (string $line) => str_getcsv($line), $lines);
-
-        $this->assertSame([
-            'Student No', 'Name', 'Year', 'Section', 'Time In', 'Time Out', 'Status', 'Date', 'Reason for access denied',
-        ], $rows[0]);
-        $this->assertContains([
-            'MAR87654321', 'Juan Cruz', '1', 'S1A1', '8:00 AM', '5:00 PM', 'granted', '2026-11-20', 'N/A',
-        ], $rows);
-        $this->assertContains([
-            'ENG12345678', 'Maria Santos', '2', 'S3B1', '9:30 AM', '', 'denied', '2026-11-21', 'Lost RFID',
-        ], $rows);
-        $this->assertContains([
-            '', 'Pedro Pan', '', '', '10:15 AM', '', 'granted', '2026-11-22', 'N/A',
-        ], $rows);
+        $this->assertStringContainsString('<table border="1"><thead><tr>', $content);
+        $this->assertStringContainsString(
+            '<th>Student No</th><th>Name</th><th>Year</th><th>Section</th><th>Time In</th><th>Time Out</th><th>Status</th><th>Date</th><th>Reason for access denied</th>',
+            $content
+        );
+        $this->assertStringContainsString(
+            '<tr><td style="mso-number-format:\@">MAR87654321</td><td>Juan Cruz</td><td>1</td><td>S1A1</td><td>8:00 AM</td><td>5:00 PM</td><td>granted</td><td>2026-11-20</td><td>N/A</td></tr>',
+            $content
+        );
+        $this->assertStringContainsString(
+            '<tr><td style="mso-number-format:\@">ENG12345678</td><td>Maria Santos</td><td>2</td><td>S3B1</td><td>9:30 AM</td><td></td><td>denied</td><td>2026-11-21</td><td>Lost RFID</td></tr>',
+            $content
+        );
+        $this->assertStringContainsString(
+            '<tr><td style="mso-number-format:\@"></td><td>Pedro Pan</td><td></td><td></td><td>10:15 AM</td><td></td><td>granted</td><td>2026-11-22</td><td>N/A</td></tr>',
+            $content
+        );
+        $this->assertStringContainsString('</tbody></table>', $content);
     }
 
     public function test_export_accepts_all_years_and_all_sections_placeholders(): void

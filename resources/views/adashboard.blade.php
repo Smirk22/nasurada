@@ -217,7 +217,7 @@
                     <div class="flex flex-wrap justify-between items-start gap-3">
                         <div>
                             <h2 class="text-lg font-bold text-gray-800">Export Entry logs</h2>
-                            <p class="text-xs text-gray-500 mt-1">Download entry logs as an Excel-compatible CSV (.csv) file. All filters are optional.</p>
+                            <p class="text-xs text-gray-500 mt-1">Download entry logs as an Excel file (.xls). All filters are optional.</p>
                         </div>
                     </div>
                     <form method="GET" action="{{ route('admin.reports.entry-logs.export') }}" class="block">
@@ -265,7 +265,7 @@
                             <div class="export-results-list mt-2 hidden" id="entry_logs_student_results"></div>
                         </div>
                         <div class="mt-4">
-                            <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Entry Logs (CSV)</button>
+                            <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Entry Logs (Excel)</button>
                         </div>
                     </form>
                 </div>
