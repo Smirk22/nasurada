@@ -63,7 +63,7 @@ class StudentRecordsExportTest extends TestCase
             ->assertSee('Year Level')
             ->assertSee('id="export_search"', false)
             ->assertSee('id="export_year"', false)
-            ->assertSee('id="export_semester"', false)
+            ->assertDontSee('id="export_semester"', false)
             ->assertSee('id="export_section"', false)
             ->assertSee('value="S1A1"', false)
             ->assertSee('value="S3B1"', false)
@@ -88,9 +88,26 @@ class StudentRecordsExportTest extends TestCase
 
         $content = $response->streamedContent();
         $this->assertStringContainsString('Student Number', $content);
+        $this->assertStringContainsString('Full Name', $content);
+        $this->assertStringContainsString('Course', $content);
+        $this->assertStringContainsString('Year Level', $content);
+        $this->assertStringContainsString('Semester', $content);
+        $this->assertStringContainsString('Section', $content);
+        $this->assertStringContainsString('RFID Tag', $content);
+        $this->assertStringContainsString('Status', $content);
         $this->assertStringContainsString('MAR87654321', $content);
-        $this->assertStringContainsString('Juan', $content);
+        $this->assertStringContainsString('Juan Cruz', $content);
         $this->assertStringContainsString('ENG12345678', $content);
+        $this->assertStringNotContainsString('First Name', $content);
+        $this->assertStringNotContainsString('Last Name', $content);
+        $this->assertStringNotContainsString('Phone Number', $content);
+        $this->assertStringNotContainsString('School Year', $content);
+        $this->assertStringNotContainsString('Enrollment Confirmed', $content);
+        $this->assertStringNotContainsString('Card Type', $content);
+        $this->assertStringNotContainsString('Valid Until', $content);
+        $this->assertStringNotContainsString('Photo', $content);
+        $this->assertStringNotContainsString('Registered', $content);
+        $this->assertStringNotContainsString('Updated', $content);
     }
 
     public function test_registrar_can_download_reports_as_excel_summary(): void
@@ -170,6 +187,97 @@ class StudentRecordsExportTest extends TestCase
         $this->assertStringNotContainsString('ENG12345678', $content);
     }
 
+    public function test_export_student_picker_searches_current_student_records(): void
+    {
+        $this->createStudents();
+
+        Student::create([
+            'student_number' => 'ARC12345678',
+            'first_name' => 'Archived',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'status' => 'Unenrolled',
+            'archived_at' => now(),
+        ]);
+
+        $registrar = $this->registrar();
+
+        $this->actingAs($registrar)
+            ->get(route('rdashboard'))
+            ->assertOk()
+            ->assertSee('id="export_search"', false)
+            ->assertSee('id="export_student_results"', false)
+            ->assertSee('Search student name or student #...', false)
+            ->assertSee('Click a student to select', false)
+            ->assertSee('const EXPORT_STUDENT_SEARCH_URL =', false);
+
+        $this->actingAs($registrar)
+            ->getJson(route('registrar.students.search', ['q' => 'j']))
+            ->assertOk()
+            ->assertJsonCount(1, 'students')
+            ->assertJsonPath('students.0.student_number', 'MAR87654321')
+            ->assertJsonPath('students.0.name', 'Juan Cruz')
+            ->assertJsonPath('students.0.course', 'BSIT')
+            ->assertJsonPath('students.0.year_level', 1)
+            ->assertJsonPath('students.0.section', 'S1A1')
+            ->assertJsonPath('students.0.status', 'Enrolled');
+
+        $this->actingAs($registrar)
+            ->getJson(route('registrar.students.search', ['q' => 'Archived']))
+            ->assertOk()
+            ->assertJsonCount(0, 'students');
+
+        $this->actingAs($registrar)
+            ->getJson(route('registrar.students.search', [
+                'year' => '2',
+                'section' => 'S3B1',
+            ]))
+            ->assertOk()
+            ->assertJsonCount(1, 'students')
+            ->assertJsonPath('students.0.student_number', 'ENG12345678');
+    }
+
+    public function test_export_search_matches_full_name_including_middle_name_and_suffix(): void
+    {
+        $this->createStudents();
+
+        Student::create([
+            'student_number' => 'MAR55555555',
+            'first_name' => 'Pedro',
+            'middle_name' => 'Reyes',
+            'last_name' => 'Bautista',
+            'suffix' => 'Jr.',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'status' => 'Enrolled',
+        ]);
+
+        $content = $this->actingAs($this->registrar())
+            ->get(route('registrar.students.export', ['search' => 'Pedro Reyes Bautista Jr.']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('MAR55555555', $content);
+        $this->assertStringNotContainsString('MAR87654321', $content);
+        $this->assertStringNotContainsString('ENG12345678', $content);
+    }
+
+    public function test_export_honors_selected_student_number(): void
+    {
+        $this->createStudents();
+
+        $content = $this->actingAs($this->registrar())
+            ->get(route('registrar.students.export', ['student_number' => 'MAR87654321']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('MAR87654321', $content);
+        $this->assertStringNotContainsString('ENG12345678', $content);
+    }
+
     public function test_export_honors_section_filter(): void
     {
         $this->createStudents();
@@ -182,7 +290,7 @@ class StudentRecordsExportTest extends TestCase
         $this->assertStringNotContainsString('ENG12345678', $content);
     }
 
-    public function test_export_honors_year_semester_section_and_name_filters(): void
+    public function test_export_honors_year_section_and_name_filters(): void
     {
         $this->createStudents();
 
@@ -190,13 +298,24 @@ class StudentRecordsExportTest extends TestCase
             ->get(route('registrar.students.export', [
                 'search' => 'Maria',
                 'year' => 2,
-                'semester' => '2nd Semester',
                 'section' => 'S3B1',
             ]))
             ->streamedContent();
 
         $this->assertStringContainsString('ENG12345678', $content);
         $this->assertStringNotContainsString('MAR87654321', $content);
+    }
+
+    public function test_export_does_not_filter_by_semester(): void
+    {
+        $this->createStudents();
+
+        $content = $this->actingAs($this->registrar())
+            ->get(route('registrar.students.export', ['semester' => '2nd Semester']))
+            ->streamedContent();
+
+        $this->assertStringContainsString('MAR87654321', $content);
+        $this->assertStringContainsString('ENG12345678', $content);
     }
 
     public function test_security_cannot_export_student_records(): void

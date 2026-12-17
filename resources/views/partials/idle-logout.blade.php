@@ -166,21 +166,6 @@
         var warningVisible = false;
         var loggingOut = false;
 
-        // An automatic page refresh must not reset the idle countdown.
-        var autoRefreshReload = false;
-
-        try {
-            var autoRefreshMarker = parseInt(window.sessionStorage.getItem('sevs:auto_refresh') || '0', 10);
-            autoRefreshReload = autoRefreshMarker > 0 && (Date.now() - autoRefreshMarker) < 10000;
-            window.sessionStorage.removeItem('sevs:auto_refresh');
-        } catch (e) {
-            // Storage may be unavailable; treat it as a normal page load.
-        }
-
-        if (autoRefreshReload) {
-            lastActivityAt = sharedActivityAt() || lastActivityAt;
-        }
-
         function readStorage(key) {
             try {
                 return window.localStorage.getItem(key);

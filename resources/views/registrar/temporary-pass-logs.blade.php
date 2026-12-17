@@ -152,7 +152,7 @@
                 </div>
 
                 <!-- Student Temporary Pass Table -->
-                <div class="card page-card mb-4">
+                <div class="card page-card mb-4" data-live-region="student-temp-pass-logs">
                     <div class="card-body p-3 p-md-4">
                         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
                             <div>
@@ -244,7 +244,7 @@
                 </div>
 
                 <!-- Visitor Temporary Pass Table -->
-                <div class="card page-card">
+                <div class="card page-card" data-live-region="visitor-temp-pass-logs">
                     <div class="card-body p-3 p-md-4">
                         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
                             <div>
@@ -324,7 +324,7 @@
     </div>
 
     <script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>

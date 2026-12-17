@@ -42,6 +42,8 @@ class RegistrarController extends Controller
 
     private const LEGACY_SECTIONS_SETTING_KEY = 'student_sections_by_year';
 
+    private const CURRENT_SEMESTER_SETTING_KEY = 'current_semester';
+
     private const COURSES_SETTING_KEY = 'student_courses';
 
     /**
@@ -148,10 +150,9 @@ class RegistrarController extends Controller
 
     public function students(Request $request)
     {
-        $activeSemester = $this->activeSemester($request);
+        $activeSemester = $this->activeSemester();
 
         $students = $this->filteredStudents($request)
-            ->where('semester', $activeSemester)
             ->orderBy('last_name')
             ->orderBy('first_name')
             ->orderBy('id')
@@ -190,13 +191,7 @@ class RegistrarController extends Controller
             ->value('student_number');
 
         $totalStudents = Student::notArchived()->count();
-        $semesterCounts = Student::notArchived()
-            ->whereNotNull('semester')
-            ->selectRaw('semester, COUNT(*) as total')
-            ->groupBy('semester')
-            ->pluck('total', 'semester');
         $sectionsByYearSemester = $this->sectionsByYearSemester();
-        $semesters = self::SEMESTERS;
         $courses = $this->courseOptions();
 
         return view('registrar.students', compact(
@@ -204,12 +199,65 @@ class RegistrarController extends Controller
             'assignedRfidOwners',
             'latestStudentNumber',
             'totalStudents',
-            'semesterCounts',
             'activeSemester',
             'sectionsByYearSemester',
-            'semesters',
             'courses'
         ));
+    }
+
+    /**
+     * Search non-archived student records for the Export Records picker.
+     */
+    public function exportStudentSearch(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $year = trim((string) $request->query('year', ''));
+        $section = trim((string) $request->query('section', ''));
+
+        $yearFilter = $year !== '' && $year !== 'All Years';
+        $sectionFilter = $section !== '' && $section !== 'All Sections';
+
+        if ($search === '' && ! $yearFilter && ! $sectionFilter) {
+            return response()->json(['students' => []]);
+        }
+
+        $query = Student::notArchived();
+
+        if ($search !== '') {
+            $this->applyStudentSearchTerms($query, $search);
+        }
+
+        if ($yearFilter) {
+            $query->where('year_level', $year);
+        }
+
+        if ($sectionFilter) {
+            $query->where('section', $section);
+        }
+
+        $students = $query
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->orderBy('id')
+            ->limit(20)
+            ->get();
+
+        return response()->json([
+            'students' => $students->map(fn (Student $student) => [
+                'id' => $student->id,
+                'student_number' => $student->student_number,
+                'name' => trim((string) $student->full_name),
+                'course' => $student->course,
+                'year_level' => $student->year_level,
+                'semester' => $student->semester,
+                'section' => $student->section,
+                'status' => $student->status,
+                'photo_url' => $student->photo
+                    ? asset('storage/'.ltrim($student->photo, '/'))
+                    : null,
+                'initials' => strtoupper(substr((string) $student->first_name, 0, 1).substr((string) $student->last_name, 0, 1)),
+            ])->all(),
+        ]);
     }
 
     /**
@@ -241,22 +289,13 @@ class RegistrarController extends Controller
 
             foreach ([
                 'Student Number',
-                'First Name',
-                'Last Name',
+                'Full Name',
                 'Course',
                 'Year Level',
                 'Semester',
                 'Section',
-                'Phone Number',
                 'RFID Tag',
                 'Status',
-                'School Year',
-                'Enrollment Confirmed',
-                'Card Type',
-                'Valid Until',
-                'Photo',
-                'Registered',
-                'Updated',
             ] as $heading) {
                 echo '<th>'.$escape($heading).'</th>';
             }
@@ -267,22 +306,13 @@ class RegistrarController extends Controller
                 foreach ($students as $student) {
                     echo '<tr>';
                     echo '<td style="mso-number-format:\@">'.$escape($student->student_number).'</td>';
-                    echo '<td>'.$escape($student->first_name).'</td>';
-                    echo '<td>'.$escape($student->last_name).'</td>';
+                    echo '<td>'.$escape($student->full_name).'</td>';
                     echo '<td>'.$escape($student->course).'</td>';
                     echo '<td>'.$escape($student->year_level).'</td>';
                     echo '<td>'.$escape($student->semester).'</td>';
                     echo '<td>'.$escape($student->section).'</td>';
-                    echo '<td style="mso-number-format:\@">'.$escape($student->phone_number).'</td>';
                     echo '<td style="mso-number-format:\@">'.$escape($student->rfid_tag).'</td>';
                     echo '<td>'.$escape($student->status).'</td>';
-                    echo '<td>'.$escape($student->school_year).'</td>';
-                    echo '<td>'.$escape($student->enrollment_confirmed ? 'Yes' : 'No').'</td>';
-                    echo '<td>'.$escape($student->card_type).'</td>';
-                    echo '<td>'.$escape($student->valid_until).'</td>';
-                    echo '<td>'.$escape($student->photo).'</td>';
-                    echo '<td>'.$escape($student->created_at?->format('M j, Y g:i A')).'</td>';
-                    echo '<td>'.$escape($student->updated_at?->format('M j, Y g:i A')).'</td>';
                     echo '</tr>';
                 }
             });
@@ -309,12 +339,12 @@ class RegistrarController extends Controller
             $scopeParts[] = 'Name: '.trim((string) $request->input('search'));
         }
 
-        if ($request->filled('year') && $request->input('year') !== 'All Years') {
-            $scopeParts[] = 'Year '.$request->input('year');
+        if ($request->filled('student_number')) {
+            $scopeParts[] = 'Student #: '.strtoupper(trim((string) $request->input('student_number')));
         }
 
-        if ($request->filled('semester') && in_array($request->input('semester'), self::SEMESTERS, true)) {
-            $scopeParts[] = (string) $request->input('semester');
+        if ($request->filled('year') && $request->input('year') !== 'All Years') {
+            $scopeParts[] = 'Year '.$request->input('year');
         }
 
         if ($request->filled('section') && $request->input('section') !== 'All Sections') {
@@ -475,18 +505,14 @@ class RegistrarController extends Controller
         if ($request->filled('search')) {
             // Match each word against the name/number columns so searches such
             // as "Juan Cruz" or "MAR-87654321" find the right student.
-            $terms = preg_split('/[^\p{L}\p{N}]+/u', trim((string) $request->input('search'))) ?: [];
+            $this->applyStudentSearchTerms($query, (string) $request->input('search'));
+        }
 
-            foreach ($terms as $term) {
-                if ($term === '') {
-                    continue;
-                }
+        if ($request->filled('student_number')) {
+            $studentNumber = strtoupper(trim((string) $request->input('student_number')));
 
-                $query->where(function ($q) use ($term) {
-                    $q->where('first_name', 'like', "%{$term}%")
-                        ->orWhere('last_name', 'like', "%{$term}%")
-                        ->orWhere('student_number', 'like', "%{$term}%");
-                });
+            if ($studentNumber !== '') {
+                $query->where('student_number', $studentNumber);
             }
         }
 
@@ -498,11 +524,31 @@ class RegistrarController extends Controller
             $query->where('section', $request->input('section'));
         }
 
-        if ($request->filled('semester') && in_array($request->input('semester'), self::SEMESTERS, true)) {
-            $query->where('semester', $request->input('semester'));
-        }
-
         return $query;
+    }
+
+    /**
+     * Apply the shared multi-word student name/number search terms.
+     *
+     * @param  Builder<Student>  $query
+     */
+    private function applyStudentSearchTerms(Builder $query, string $search): void
+    {
+        $terms = preg_split('/[^\p{L}\p{N}]+/u', trim($search)) ?: [];
+
+        foreach ($terms as $term) {
+            if ($term === '') {
+                continue;
+            }
+
+            $query->where(function ($q) use ($term) {
+                $q->where('first_name', 'like', "%{$term}%")
+                    ->orWhere('middle_name', 'like', "%{$term}%")
+                    ->orWhere('last_name', 'like', "%{$term}%")
+                    ->orWhere('suffix', 'like', "%{$term}%")
+                    ->orWhere('student_number', 'like', "%{$term}%");
+            });
+        }
     }
 
     /**
@@ -534,11 +580,12 @@ class RegistrarController extends Controller
     {
         $request->merge([
             'student_number' => strtoupper(trim((string) $request->input('student_number'))),
+            'semester' => $this->activeSemester(),
         ]);
 
         $validated = $request->validate([
-            // Student Number - Required, Unique, Format: 3 letters + numbers (e.g., MAR87654320)
-            'student_number' => 'required|max:255|unique:students,student_number|regex:/^[A-Z]{3}\d+$/',
+            // Student Number - Required, Unique, Format: MAR + numbers (e.g., MAR87654320)
+            'student_number' => 'required|max:255|unique:students,student_number|regex:/^MAR\d+$/',
 
             // First Name - Letters only, no numbers or special characters
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
@@ -573,7 +620,7 @@ class RegistrarController extends Controller
             // Photo - Required, JPG/JPEG/PNG/WebP up to 2 MB
             'photo' => 'required|file|max:2048',
         ], [
-            'student_number.regex' => 'Student Number must be 3 letters followed by numbers (e.g., MAR87654320)',
+            'student_number.regex' => 'Student Number must start with MAR followed by numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
             'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
@@ -657,10 +704,11 @@ class RegistrarController extends Controller
 
         $request->merge([
             'student_number' => strtoupper(trim((string) $request->input('student_number'))),
+            'semester' => $this->activeSemester(),
         ]);
 
         $validated = $request->validate([
-            'student_number' => 'required|max:255|unique:students,student_number,'.$student->id.'|regex:/^[A-Z]{3}\d+$/',
+            'student_number' => 'required|max:255|unique:students,student_number,'.$student->id.'|regex:/^MAR\d+$/',
             'first_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'middle_name' => 'nullable|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
             'last_name' => 'required|string|max:255|regex:/^[a-zA-Z\s\'-]+$/',
@@ -673,7 +721,7 @@ class RegistrarController extends Controller
             'rfid_tag' => 'nullable|string|unique:students,rfid_tag,'.$student->id,
             'status' => 'required|string',
         ], [
-            'student_number.regex' => 'Student Number must be 3 letters followed by numbers (e.g., MAR87654320)',
+            'student_number.regex' => 'Student Number must start with MAR followed by numbers (e.g., MAR87654320)',
             'student_number.unique' => 'This student number already exists in the system.',
             'first_name.regex' => 'First Name can only contain letters, spaces, hyphens, and apostrophes.',
             'middle_name.regex' => 'Middle Name can only contain letters, spaces, hyphens, and apostrophes.',
@@ -864,25 +912,31 @@ class RegistrarController extends Controller
 
     public function unenrollAll()
     {
+        $endedSemester = $this->activeSemester();
+        $nextSemester = $endedSemester === self::SEMESTERS[0] ? self::SEMESTERS[1] : self::SEMESTERS[0];
+
         Student::notArchived()->update([
             'status' => 'Unenrolled',
-            'rfid_tag' => null,
         ]);
+
+        Setting::put(self::CURRENT_SEMESTER_SETTING_KEY, $nextSemester);
 
         ActivityLog::log(
             'End of Semester Triggered',
-            'Unenrolled all students and unassigned active RFID tags.'
+            "Ended the {$endedSemester}. Unenrolled all active students. RFID tags remain linked to their owners. Next semester: {$nextSemester}."
         );
 
-        return redirect()->back()->with('success', 'End of Semester process completed. All students un-enrolled and RFID tags unassigned.');
+        return redirect()
+            ->route('registrar.students')
+            ->with('success', "{$endedSemester} ended. All active students are now un-enrolled, RFID tags remain linked, and {$nextSemester} is now active.");
     }
 
     /**
-     * The semester currently activated on the student records page.
+     * The current semester used by Student Records and its forms.
      */
-    private function activeSemester(Request $request): string
+    private function activeSemester(): string
     {
-        $semester = $request->query('semester');
+        $semester = Setting::value(self::CURRENT_SEMESTER_SETTING_KEY, self::SEMESTERS[0]);
         $semester = is_string($semester) ? $semester : '';
 
         return in_array($semester, self::SEMESTERS, true) ? $semester : self::SEMESTERS[0];
@@ -1032,6 +1086,8 @@ class RegistrarController extends Controller
 
     public function storeSection(Request $request): JsonResponse
     {
+        $request->merge(['semester' => $this->activeSemester()]);
+
         $validated = $request->validate([
             'year_level' => 'required|integer|in:1,2,3,4',
             'semester' => ['required', 'string', Rule::in(self::SEMESTERS)],

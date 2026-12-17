@@ -1,4 +1,4 @@
-<div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-4">
+<div class="bg-white rounded-2xl p-5 shadow border border-gray-100 flex flex-col gap-4" data-live-region="sa-backup-history">
     <div>
         <h2 class="text-lg font-bold text-gray-800">Backup History</h2>
         <p class="text-xs text-gray-500 mt-1">Latest 20 backup create, download, restore, delete, and failure events.</p>

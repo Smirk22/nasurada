@@ -214,7 +214,7 @@
 
                 <div class="row g-4">
                     <div class="col-12">
-                        <div class="card page-card">
+                        <div class="card page-card" data-live-region="visitor-temp-pass-list">
                             <div class="card-body p-4">
                                 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
                                     <div>
@@ -822,7 +822,7 @@
             });
         }
     </script>
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>

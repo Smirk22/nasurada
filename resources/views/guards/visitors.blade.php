@@ -172,7 +172,7 @@
                     </div>
                 @endif
 
-                <div class="row g-3 g-lg-4 mb-4">
+                <div class="row g-3 g-lg-4 mb-4" data-live-region="student-temp-pass-stats">
                     <div class="col-12 col-md-6 col-xl-4">
                         <div class="card page-card h-100 border-start border-4 border-primary">
                             <div class="card-body d-flex align-items-center justify-content-between">
@@ -347,7 +347,7 @@
                 </div>
 
                 <!-- Student Temporary Pass List -->
-                <div class="card page-card">
+                <div class="card page-card" data-live-region="student-temp-pass-list">
                     <div class="card-header bg-white border-bottom px-3 px-md-4 py-3">
                         <h2 class="h5 fw-bold text-dark mb-1">
                             <i class="bi bi-list-check text-success me-2"></i>Student Temporary Pass List
@@ -1009,7 +1009,7 @@
             }
         })();
     </script>
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>

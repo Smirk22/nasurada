@@ -126,8 +126,8 @@
                         <button type="button" class="btn btn-ieti fw-semibold" data-bs-toggle="modal" data-bs-target="#addModal">
                             <i class="bi bi-person-plus-fill me-1"></i> Add New Student
                         </button>
-                        <button type="button" class="btn btn-outline-danger fw-semibold" data-bs-toggle="modal" data-bs-target="#endSemesterModal">
-                            <i class="bi bi-calendar-x me-1"></i> End of Semester
+                        <button type="button" class="btn btn-outline-danger fw-semibold" data-bs-toggle="modal" data-bs-target="#endSemesterModal" data-live-region="end-semester-button">
+                            <i class="bi bi-calendar-x me-1"></i> End {{ $activeSemester }}
                         </button>
                     </div>
                 </div>
@@ -137,25 +137,12 @@
             <div class="card page-card mb-4">
                 <div class="card-body p-3">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                        <div class="btn-group" role="group" aria-label="Semester activator">
-                            @foreach($semesters as $sem)
-                                <a href="{{ route('registrar.students', array_merge(request()->except(['semester', 'page', 'section']), ['semester' => $sem])) }}"
-                                   class="btn {{ $activeSemester === $sem ? 'btn-ieti' : 'btn-outline-secondary' }} fw-semibold">
-                                    {{ $sem }}
-                                    <span class="badge {{ $activeSemester === $sem ? 'text-bg-light text-dark' : 'text-bg-secondary' }} ms-1">
-                                        {{ $semesterCounts[$sem] ?? 0 }}
-                                    </span>
-                                </a>
-                            @endforeach
-                        </div>
-                        <p class="small text-muted mb-0">
-                            Showing <strong>{{ $students->total() }}</strong> {{ $students->total() === 1 ? 'student' : 'students' }}
-                            in <strong>{{ $activeSemester }}</strong>.
+                        <p class="small text-muted mb-0" data-live-region="students-summary">
+                            Showing <strong>{{ $students->total() }}</strong> {{ $students->total() === 1 ? 'student' : 'students' }}.
                         </p>
                     </div>
 
                     <form method="GET" action="{{ route('registrar.students') }}" class="row g-2 align-items-center">
-                        <input type="hidden" name="semester" value="{{ $activeSemester }}">
                         <div class="col-12 col-lg">
                             <div class="input-group">
                                 <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
@@ -186,7 +173,7 @@
             </div>
 
             <!-- Student Records Table -->
-            <div class="card page-card overflow-hidden">
+            <div class="card page-card overflow-hidden" data-live-region="students-table">
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
@@ -246,7 +233,7 @@
                                 <tr>
                                     <td colspan="6" class="py-5 text-center text-muted">
                                         <i class="bi bi-inbox fs-3 d-block mb-2 text-secondary"></i>
-                                        No student records found for {{ $activeSemester }}.
+                                        No student records found.
                                     </td>
                                 </tr>
                             @endforelse
@@ -261,7 +248,7 @@
                             Showing <strong>{{ $students->firstItem() }}</strong>–<strong>{{ $students->lastItem() }}</strong>
                             of <strong>{{ $students->total() }}</strong> student record{{ $students->total() === 1 ? '' : 's' }}
                         @else
-                            No student records found for {{ $activeSemester }}.
+                            No student records found.
                         @endif
                     </p>
 
@@ -299,7 +286,7 @@
 
                         <!-- Student Number -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="add_student_number">Student Number (3 Letters + Numbers) <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary" for="add_student_number">Student Number (MAR + Numbers) <span class="text-danger">*</span></label>
                             <input
                                 type="text"
                                 name="student_number"
@@ -314,7 +301,7 @@
                             @if ($latestStudentNumber)
                                 <div class="form-text">Most recent student number entered: <span class="font-monospace fw-semibold">{{ $latestStudentNumber }}</span></div>
                             @endif
-                            <div class="text-danger small hidden" id="add_student_error">Must be 3 letters followed by numbers (e.g., {{ $latestStudentNumber ?: 'MAR87654320' }})</div>
+                            <div class="text-danger small hidden" id="add_student_error">Must start with MAR followed by numbers (e.g., {{ $latestStudentNumber ?: 'MAR87654320' }})</div>
                             <div class="text-danger small mt-1 d-none" id="add_student_duplicate_error"></div>
                             @error('student_number')
                                 <div class="text-danger small mt-1" id="add_student_server_error">{{ $message }}</div>
@@ -368,32 +355,22 @@
                             </div>
                         </div>
 
-                        <!-- Year Level, Semester & Section -->
-                        <div class="row g-2 mb-3">
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_year_level">Year Level <span class="text-danger">*</span></label>
-                                <select name="year_level" id="add_year_level" required class="form-select">
-                                    <option value="">-- Select Year --</option>
-                                    <option value="1" @selected((string) old('year_level') === '1')>1st Year</option>
-                                    <option value="2" @selected((string) old('year_level') === '2')>2nd Year</option>
-                                    <option value="3" @selected((string) old('year_level') === '3')>3rd Year</option>
-                                    <option value="4" @selected((string) old('year_level') === '4')>4th Year</option>
-                                </select>
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="add_semester">Semester <span class="text-danger">*</span></label>
-                                <select name="semester" id="add_semester" required class="form-select" disabled>
-                                    <option value="">-- Select Year First --</option>
-                                    @foreach(($semesters ?? ['1st Semester','2nd Semester']) as $sem)
-                                        <option value="{{ $sem }}" @selected(old('semester') === $sem)>{{ $sem }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
+                        <!-- Year Level & Section -->
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-secondary" for="add_year_level">Year Level <span class="text-danger">*</span></label>
+                            <select name="year_level" id="add_year_level" required class="form-select">
+                                <option value="">-- Select Year --</option>
+                                <option value="1" @selected((string) old('year_level') === '1')>1st Year</option>
+                                <option value="2" @selected((string) old('year_level') === '2')>2nd Year</option>
+                                <option value="3" @selected((string) old('year_level') === '3')>3rd Year</option>
+                                <option value="4" @selected((string) old('year_level') === '4')>4th Year</option>
+                            </select>
+                            <input type="hidden" name="semester" id="add_semester" value="{{ $activeSemester }}">
                         </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold text-secondary" for="add_section">Section <span class="text-danger">*</span></label>
                             <select name="section" id="add_section" required class="form-select" disabled>
-                                <option value="">-- Select Semester First --</option>
+                                <option value="">-- Select Year First --</option>
                             </select>
                             <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="add_section_toggle" disabled>
                                 <i class="bi bi-plus-circle me-1"></i> Add section
@@ -403,7 +380,7 @@
                                     <input type="text" id="add_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
                                     <button type="button" class="btn btn-ieti" id="add_section_save">Save</button>
                                 </div>
-                                <div class="small text-muted mt-1">Adds to the selected year level and semester.</div>
+                                <div class="small text-muted mt-1">Adds to the selected year level and {{ $activeSemester }}.</div>
                                 <div class="small text-danger mt-1 d-none" id="add_section_error"></div>
                             </div>
                         </div>
@@ -476,9 +453,9 @@
                     <div class="modal-body">
                         <!-- Student Number -->
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-secondary" for="edit_student_number">Student Number (3 Letters + Numbers)</label>
+                            <label class="form-label small fw-semibold text-secondary" for="edit_student_number">Student Number (MAR + Numbers)</label>
                             <input type="text" id="edit_student_number" name="student_number" inputmode="text" autocomplete="off" required class="form-control text-uppercase student-number-input">
-                            <div class="text-danger small hidden" id="edit_student_error">Must be 3 letters followed by numbers (e.g., MAR87654320)</div>
+                            <div class="text-danger small hidden" id="edit_student_error">Must start with MAR followed by numbers (e.g., MAR87654320)</div>
                         </div>
 
                         <!-- Name -->
@@ -517,32 +494,22 @@
                             </select>
                         </div>
 
-                        <!-- Year Level, Semester & Section -->
-                        <div class="row g-2 mb-3">
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="edit_year_level">Year Level</label>
-                                <select id="edit_year_level" name="year_level" required class="form-select">
-                                    <option value="">-- Select Year --</option>
-                                    <option value="1">1st Year</option>
-                                    <option value="2">2nd Year</option>
-                                    <option value="3">3rd Year</option>
-                                    <option value="4">4th Year</option>
-                                </select>
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold text-secondary" for="edit_semester">Semester</label>
-                                <select id="edit_semester" name="semester" required class="form-select" disabled>
-                                    <option value="">-- Select Year First --</option>
-                                    @foreach(($semesters ?? ['1st Semester','2nd Semester']) as $sem)
-                                        <option value="{{ $sem }}">{{ $sem }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
+                        <!-- Year Level & Section -->
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-secondary" for="edit_year_level">Year Level</label>
+                            <select id="edit_year_level" name="year_level" required class="form-select">
+                                <option value="">-- Select Year --</option>
+                                <option value="1">1st Year</option>
+                                <option value="2">2nd Year</option>
+                                <option value="3">3rd Year</option>
+                                <option value="4">4th Year</option>
+                            </select>
+                            <input type="hidden" id="edit_semester" name="semester" value="{{ $activeSemester }}">
                         </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold text-secondary" for="edit_section">Section</label>
                             <select id="edit_section" name="section" required class="form-select" disabled>
-                                <option value="">-- Select Semester First --</option>
+                                <option value="">-- Select Year First --</option>
                             </select>
                             <button type="button" class="btn btn-link btn-sm px-0 mt-1 text-success fw-semibold" id="edit_section_toggle" disabled>
                                 <i class="bi bi-plus-circle me-1"></i> Add section
@@ -552,7 +519,7 @@
                                     <input type="text" id="edit_section_input" class="form-control" placeholder="e.g., S1D1" maxlength="20" autocomplete="off">
                                     <button type="button" class="btn btn-ieti" id="edit_section_save">Save</button>
                                 </div>
-                                <div class="small text-muted mt-1">Adds to the selected year level and semester.</div>
+                                <div class="small text-muted mt-1">Adds to the selected year level and {{ $activeSemester }}.</div>
                                 <div class="small text-danger mt-1 d-none" id="edit_section_error"></div>
                             </div>
                         </div>
@@ -610,8 +577,8 @@
                 <form action="{{ route('registrar.students.unenrollAll') }}" method="POST">
                     @csrf
                     <div class="modal-header">
-                        <h5 class="modal-title fw-bold text-danger" id="endSemesterModalLabel">
-                            <i class="bi bi-exclamation-triangle-fill me-2"></i> End the current semester?
+                        <h5 class="modal-title fw-bold text-danger" id="endSemesterModalLabel" data-live-region="end-semester-modal-title">
+                            <i class="bi bi-exclamation-triangle-fill me-2"></i> End the {{ $activeSemester }}?
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
@@ -621,13 +588,13 @@
                         </p>
                         <ul class="small text-secondary mb-0">
                             <li>Every active student will be marked <strong>Unenrolled</strong>.</li>
-                            <li>All <strong>{{ count($assignedRfidOwners) }}</strong> active RFID tags will be cleared.</li>
+                            <li>Assigned RFID tags will remain linked to their owners.</li>
                         </ul>
                         <p class="text-danger small fw-semibold mt-3 mb-0">This action cannot be undone.</p>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-danger fw-semibold">Yes, end semester</button>
+                        <button type="submit" class="btn btn-danger fw-semibold" data-live-region="end-semester-submit">Yes, end {{ $activeSemester }}</button>
                     </div>
                 </form>
             </div>
@@ -1201,16 +1168,6 @@
 
         addCourseSave?.addEventListener('click', saveCourse);
 
-        function syncSemesterState(yearSelect, semesterSelect, sectionSelect) {
-            const hasYear = !!yearSelect.value;
-            semesterSelect.disabled = !hasYear;
-            if (!hasYear) {
-                semesterSelect.value = '';
-            }
-            // When year changes, clear semester/section selection to enforce dependency.
-            populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
-        }
-
         function setupSectionAdder(config) {
             const yearSelect = document.getElementById(config.yearId);
             const semesterSelect = document.getElementById(config.semesterId);
@@ -1231,12 +1188,8 @@
             function setEnabledState() {
                 const hasYear = !!yearSelect.value;
                 const hasSemester = !!semesterSelect.value;
-                semesterSelect.disabled = !hasYear;
                 toggle.disabled = !(hasYear && hasSemester);
                 saveBtn.disabled = false;
-                if (!hasYear) {
-                    semesterSelect.value = '';
-                }
                 if (!(hasYear && hasSemester)) {
                     wrap.classList.add('d-none');
                     input.value = '';
@@ -1252,14 +1205,6 @@
             });
 
             yearSelect.addEventListener('change', function () {
-                // Require re-selecting semester when year changes.
-                semesterSelect.value = '';
-                setEnabledState();
-                populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
-                showError('');
-            });
-
-            semesterSelect.addEventListener('change', function () {
                 setEnabledState();
                 populateSectionOptions(yearSelect, semesterSelect, sectionSelect);
                 showError('');
@@ -1401,13 +1346,9 @@
             if (editSuffix) { editSuffix.value = student.suffix || ''; }
             document.getElementById('edit_course').value = student.course || 'BSIT';
             document.getElementById('edit_year_level').value = student.year_level || '';
-            document.getElementById('edit_semester').value = student.semester || '';
+            document.getElementById('edit_semester').value = ACTIVE_SEMESTER;
             populateSectionOptions(editYearLevel, editSemester, editSection, student.section || '');
             editSectionAdder?.sync();
-            // If semester was empty (legacy records), keep section disabled until semester is chosen.
-            if (!document.getElementById('edit_semester').value) {
-                populateSectionOptions(editYearLevel, editSemester, editSection, '');
-            }
             document.getElementById('edit_phone_number').value = student.phone_number || '';
             enforcePhoneNumberFormat(document.getElementById('edit_phone_number'));
             document.getElementById('edit_rfid_tag').value = student.rfid_tag || '';
@@ -1417,21 +1358,18 @@
             openModal('editModal');
         }
 
-        // Live input mask: only allow 3 letters followed by numbers.
+        // Live input mask: force the MAR prefix followed by numbers.
         function enforceStudentNumberFormat(input) {
             const raw = input.value.toUpperCase();
-            let letters = '';
             let digits = '';
 
             for (const ch of raw) {
-                if (letters.length < 3) {
-                    if (/[A-Z]/.test(ch)) letters += ch;
-                } else if (/[0-9]/.test(ch)) {
+                if (/[0-9]/.test(ch)) {
                     digits += ch;
                 }
             }
 
-            const formatted = letters + digits;
+            const formatted = raw === '' ? '' : 'MAR' + digits;
             if (input.value !== formatted) {
                 input.value = formatted;
             }
@@ -1521,8 +1459,8 @@
             const firstName = document.getElementById('add_first_name').value;
             const lastName = document.getElementById('add_last_name').value;
 
-            // Validate Student Number (3 letters followed by numbers)
-            const studentRegex = /^[A-Z]{3}\d+$/;
+            // Validate Student Number (MAR prefix followed by numbers)
+            const studentRegex = /^MAR\d+$/;
             if (!studentRegex.test(studentNum)) {
                 document.getElementById('add_student_error').classList.remove('hidden');
                 valid = false;
@@ -1678,8 +1616,8 @@
             const firstName = document.getElementById('edit_first_name').value;
             const lastName = document.getElementById('edit_last_name').value;
 
-            // Validate Student Number (3 letters followed by numbers)
-            const studentRegex = /^[A-Z]{3}\d+$/;
+            // Validate Student Number (MAR prefix followed by numbers)
+            const studentRegex = /^MAR\d+$/;
             if (!studentRegex.test(studentNum)) {
                 document.getElementById('edit_student_error').classList.remove('hidden');
                 valid = false;
@@ -1722,7 +1660,7 @@
         @endif
     </script>
 
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>

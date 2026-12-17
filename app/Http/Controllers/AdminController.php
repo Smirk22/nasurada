@@ -5,8 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\EntryLog;
 use App\Models\Student;
+use App\Models\StudentTemporaryPass;
 use App\Models\User;
+use App\Models\Visitor;
+use App\Support\StudentSectionCatalog;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -79,6 +83,13 @@ class AdminController extends Controller
             'expired' => EntryLog::whereDate('date', today())->where('status', 'expired')->count(),
         ];
 
+        $entryLogsSectionsByYearSemester = StudentSectionCatalog::byYearSemester();
+        $entryLogsSections = collect($entryLogsSectionsByYearSemester)
+            ->flatten(2)
+            ->unique()
+            ->values()
+            ->all();
+
         return view('adashboard', compact(
             'totalUsers',
             'adminCount',
@@ -94,7 +105,9 @@ class AdminController extends Controller
             'activities',
             'analyticsLabels',
             'analyticsData',
-            'todayStatusCounts'
+            'todayStatusCounts',
+            'entryLogsSectionsByYearSemester',
+            'entryLogsSections'
         ));
     }
 
@@ -188,39 +201,81 @@ class AdminController extends Controller
 
     public function exportEntryLogs(Request $request): StreamedResponse
     {
+        if ($request->input('year') === 'All Years') {
+            $request->merge(['year' => null]);
+        }
+
+        if ($request->input('section') === 'All Sections') {
+            $request->merge(['section' => null]);
+        }
+
         $validated = $request->validate([
-            'from' => ['nullable', 'date_format:Y-m-d'],
-            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
-            'name' => ['nullable', 'string', 'max:255'],
+            'search' => ['nullable', 'string', 'max:255'],
+            'student_number' => ['nullable', 'string', 'max:255'],
+            'visitor_id' => ['nullable', 'integer', 'min:1'],
+            'temporary_pass_key' => ['nullable', 'string', 'max:255'],
             'year' => ['nullable', 'integer', 'in:1,2,3,4'],
-            'semester' => ['nullable', 'string', Rule::in(['1st Semester', '2nd Semester'])],
-            'type' => ['nullable', 'string', Rule::in(['student', 'visitor'])],
+            'section' => ['nullable', 'string', 'max:50'],
         ]);
 
-        $from = $validated['from'] ?? null;
-        $to = $validated['to'] ?? null;
-        $name = trim((string) ($validated['name'] ?? ''));
+        $search = trim((string) ($validated['search'] ?? ''));
+        $studentNumber = strtoupper(trim((string) ($validated['student_number'] ?? '')));
+        $visitorId = $validated['visitor_id'] ?? null;
+        $temporaryPassKey = trim((string) ($validated['temporary_pass_key'] ?? ''));
         $year = $validated['year'] ?? null;
-        $semester = $validated['semester'] ?? null;
-        $type = $validated['type'] ?? null;
+        $section = trim((string) ($validated['section'] ?? ''));
 
         $query = EntryLog::query()
             ->with(['student', 'studentTemporaryPass', 'visitor'])
-            ->when($from, fn ($query) => $query->whereDate('date', '>=', $from))
-            ->when($to, fn ($query) => $query->whereDate('date', '<=', $to))
-            ->when($name !== '', function ($query) use ($name) {
-                $query->where(function ($query) use ($name) {
-                    $query->where('pass_holder_name', 'like', '%'.$name.'%')
-                        ->orWhereHas('student', function ($studentQuery) use ($name) {
-                            $studentQuery->where('first_name', 'like', '%'.$name.'%')
-                                ->orWhere('middle_name', 'like', '%'.$name.'%')
-                                ->orWhere('last_name', 'like', '%'.$name.'%')
-                                ->orWhere('student_number', 'like', '%'.$name.'%');
-                        })
-                        ->orWhereHas('visitor', function ($visitorQuery) use ($name) {
-                            $visitorQuery->where('visitor_name', 'like', '%'.$name.'%');
-                        });
+            ->when($search !== '', function ($query) use ($search) {
+                $terms = preg_split('/[^\p{L}\p{N}]+/u', $search) ?: [];
+
+                foreach ($terms as $term) {
+                    if ($term === '') {
+                        continue;
+                    }
+
+                    $query->where(function ($query) use ($term) {
+                        $query->where('pass_holder_name', 'like', '%'.$term.'%')
+                            ->orWhereHas('student', function ($studentQuery) use ($term) {
+                                $studentQuery->where('first_name', 'like', '%'.$term.'%')
+                                    ->orWhere('middle_name', 'like', '%'.$term.'%')
+                                    ->orWhere('last_name', 'like', '%'.$term.'%')
+                                    ->orWhere('suffix', 'like', '%'.$term.'%')
+                                    ->orWhere('student_number', 'like', '%'.$term.'%');
+                            })
+                            ->orWhereHas('studentTemporaryPass.student', function ($studentQuery) use ($term) {
+                                $studentQuery->where('first_name', 'like', '%'.$term.'%')
+                                    ->orWhere('middle_name', 'like', '%'.$term.'%')
+                                    ->orWhere('last_name', 'like', '%'.$term.'%')
+                                    ->orWhere('suffix', 'like', '%'.$term.'%')
+                                    ->orWhere('student_number', 'like', '%'.$term.'%');
+                            })
+                            ->orWhereHas('studentTemporaryPass', function ($passQuery) use ($term) {
+                                $passQuery->where('student_name', 'like', '%'.$term.'%')
+                                    ->orWhere('id_number', 'like', '%'.$term.'%')
+                                    ->orWhere('rfid_tag', 'like', '%'.$term.'%');
+                            })
+                            ->orWhereHas('visitor', function ($visitorQuery) use ($term) {
+                                $visitorQuery->where('visitor_name', 'like', '%'.$term.'%')
+                                    ->orWhere('id_number', 'like', '%'.$term.'%')
+                                    ->orWhere('rfid_tag', 'like', '%'.$term.'%');
+                            });
+                    });
+                }
+            })
+            ->when($studentNumber !== '', function ($query) use ($studentNumber) {
+                $query->where(function ($query) use ($studentNumber) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('student_number', $studentNumber))
+                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('student_number', $studentNumber));
                 });
+            })
+            ->when($visitorId, function ($query) use ($visitorId) {
+                $query->whereHas('visitor', fn ($visitorQuery) => $visitorQuery->whereKey($visitorId));
+            })
+            ->when($temporaryPassKey !== '', function ($query) use ($temporaryPassKey) {
+                $query->where('pass_type', EntryLog::PASS_STUDENT_TEMPORARY)
+                    ->where('pass_holder_key', $temporaryPassKey);
             })
             ->when($year, function ($query) use ($year) {
                 $query->where(function ($query) use ($year) {
@@ -228,19 +283,12 @@ class AdminController extends Controller
                         ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('year_level', $year));
                 });
             })
-            ->when($semester, function ($query) use ($semester) {
-                $query->where(function ($query) use ($semester) {
-                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('semester', $semester))
-                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('semester', $semester));
+            ->when($section !== '', function ($query) use ($section) {
+                $query->where(function ($query) use ($section) {
+                    $query->whereHas('student', fn ($studentQuery) => $studentQuery->where('section', $section))
+                        ->orWhereHas('studentTemporaryPass.student', fn ($studentQuery) => $studentQuery->where('section', $section));
                 });
             })
-            ->when($type === 'student', function ($query) {
-                $query->where(function ($query) {
-                    $query->whereHas('student')
-                        ->orWhere('pass_type', EntryLog::PASS_STUDENT_TEMPORARY);
-                });
-            })
-            ->when($type === 'visitor', fn ($query) => $query->where('pass_type', EntryLog::PASS_VISITOR))
             ->orderByDesc('date')
             ->orderByDesc('time_in')
             ->orderByDesc('id');
@@ -249,20 +297,23 @@ class AdminController extends Controller
 
         $filterParts = [];
 
-        if ($from || $to) {
-            $filterParts[] = 'date '.($from ?? 'earliest').' to '.($to ?? 'latest');
+        if ($search !== '') {
+            $filterParts[] = 'name "'.$search.'"';
         }
-        if ($name !== '') {
-            $filterParts[] = 'name "'.$name.'"';
+        if ($studentNumber !== '') {
+            $filterParts[] = 'student number '.$studentNumber;
+        }
+        if ($visitorId) {
+            $filterParts[] = 'visitor #'.$visitorId;
+        }
+        if ($temporaryPassKey !== '') {
+            $filterParts[] = 'temporary pass holder';
         }
         if ($year) {
             $filterParts[] = 'year '.$year;
         }
-        if ($semester) {
-            $filterParts[] = $semester;
-        }
-        if ($type) {
-            $filterParts[] = $type;
+        if ($section !== '') {
+            $filterParts[] = 'section '.$section;
         }
 
         $range = $filterParts === [] ? '' : ' ('.implode(', ', $filterParts).')';
@@ -324,6 +375,198 @@ class AdminController extends Controller
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
             'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * Search students, visitors, and student temporary-pass holders for the
+     * Export Entry Logs picker.
+     */
+    public function entryLogSearch(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $year = trim((string) $request->query('year', ''));
+        $section = trim((string) $request->query('section', ''));
+
+        $yearFilter = $year !== '' && $year !== 'All Years';
+        $sectionFilter = $section !== '' && $section !== 'All Sections';
+
+        if ($search === '' && ! $yearFilter && ! $sectionFilter) {
+            return response()->json([
+                'students' => [],
+                'visitors' => [],
+                'temporary_passes' => [],
+            ]);
+        }
+
+        $terms = preg_split('/[^\p{L}\p{N}]+/u', $search) ?: [];
+
+        $studentQuery = Student::query();
+
+        foreach ($terms as $term) {
+            if ($term === '') {
+                continue;
+            }
+
+            $studentQuery->where(function ($query) use ($term) {
+                $query->where('first_name', 'like', '%'.$term.'%')
+                    ->orWhere('middle_name', 'like', '%'.$term.'%')
+                    ->orWhere('last_name', 'like', '%'.$term.'%')
+                    ->orWhere('suffix', 'like', '%'.$term.'%')
+                    ->orWhere('student_number', 'like', '%'.$term.'%');
+            });
+        }
+
+        if ($yearFilter) {
+            $studentQuery->where('year_level', $year);
+        }
+
+        if ($sectionFilter) {
+            $studentQuery->where('section', $section);
+        }
+
+        $students = $studentQuery
+            ->orderBy('last_name')
+            ->orderBy('first_name')
+            ->orderBy('id')
+            ->limit(10)
+            ->get()
+            ->map(function (Student $student) {
+                $details = array_filter([
+                    $student->student_number,
+                    $student->course,
+                    $student->year_level ? 'Year '.$student->year_level : null,
+                    $student->section,
+                    $student->isArchived() ? 'Archived' : $student->status,
+                ]);
+
+                return [
+                    'type' => 'student',
+                    'student_number' => $student->student_number,
+                    'name' => trim((string) $student->full_name) ?: 'Unnamed student',
+                    'details' => implode(' · ', $details),
+                    'photo_url' => $student->photo
+                        ? asset('storage/'.ltrim($student->photo, '/'))
+                        : null,
+                    'initials' => $this->initialsForName($student->full_name),
+                ];
+            })
+            ->all();
+
+        $visitors = [];
+
+        if (! $yearFilter && ! $sectionFilter) {
+            $visitorQuery = Visitor::query();
+
+            foreach ($terms as $term) {
+                if ($term === '') {
+                    continue;
+                }
+
+                $visitorQuery->where(function ($query) use ($term) {
+                    $query->where('visitor_name', 'like', '%'.$term.'%')
+                        ->orWhere('id_number', 'like', '%'.$term.'%')
+                        ->orWhere('rfid_tag', 'like', '%'.$term.'%');
+                });
+            }
+
+            $visitors = $visitorQuery
+                ->orderBy('visitor_name')
+                ->limit(10)
+                ->get()
+                ->map(function (Visitor $visitor) {
+                    $details = array_filter([
+                        'Visitor',
+                        $visitor->id_number ? 'ID '.$visitor->id_number : null,
+                        $visitor->rfid_tag ? 'RFID '.$visitor->rfid_tag : null,
+                        $visitor->isActive() ? 'Active' : 'Removed',
+                    ]);
+
+                    return [
+                        'type' => 'visitor',
+                        'visitor_id' => $visitor->id,
+                        'name' => $visitor->visitor_name ?: 'Unnamed visitor',
+                        'details' => implode(' · ', $details),
+                        'photo_url' => null,
+                        'initials' => $this->initialsForName($visitor->visitor_name),
+                    ];
+                })
+                ->all();
+        }
+
+        $passQuery = StudentTemporaryPass::query()->with('student');
+
+        foreach ($terms as $term) {
+            if ($term === '') {
+                continue;
+            }
+
+            $passQuery->where(function ($query) use ($term) {
+                $query->where('student_name', 'like', '%'.$term.'%')
+                    ->orWhere('id_number', 'like', '%'.$term.'%')
+                    ->orWhere('rfid_tag', 'like', '%'.$term.'%')
+                    ->orWhereHas('student', function ($studentQuery) use ($term) {
+                        $studentQuery->where('first_name', 'like', '%'.$term.'%')
+                            ->orWhere('middle_name', 'like', '%'.$term.'%')
+                            ->orWhere('last_name', 'like', '%'.$term.'%')
+                            ->orWhere('suffix', 'like', '%'.$term.'%')
+                            ->orWhere('student_number', 'like', '%'.$term.'%');
+                    });
+            });
+        }
+
+        if ($yearFilter || $sectionFilter) {
+            $passQuery->whereHas('student', function ($studentQuery) use ($yearFilter, $year, $sectionFilter, $section) {
+                if ($yearFilter) {
+                    $studentQuery->where('year_level', $year);
+                }
+
+                if ($sectionFilter) {
+                    $studentQuery->where('section', $section);
+                }
+            });
+        }
+
+        $seenKeys = [];
+        $temporaryPasses = [];
+
+        foreach ($passQuery->orderByDesc('registered_at')->orderByDesc('id')->limit(50)->get() as $pass) {
+            $key = $pass->holderKey();
+
+            if ($key === '' || isset($seenKeys[$key])) {
+                continue;
+            }
+
+            $seenKeys[$key] = true;
+            $name = $pass->student?->full_name ?: ($pass->student_name ?: 'Unnamed pass holder');
+            $details = array_filter([
+                $pass->student?->student_number,
+                'Temporary Pass',
+                $pass->id_number ? 'ID '.$pass->id_number : null,
+                $pass->rfid_tag ? 'RFID '.$pass->rfid_tag : null,
+                $pass->isActive() ? 'Active' : 'Removed',
+            ]);
+
+            $temporaryPasses[] = [
+                'type' => 'temporary_pass',
+                'temporary_pass_key' => $key,
+                'name' => $name,
+                'details' => implode(' · ', $details),
+                'photo_url' => $pass->student?->photo
+                    ? asset('storage/'.ltrim($pass->student->photo, '/'))
+                    : null,
+                'initials' => $this->initialsForName($name),
+            ];
+
+            if (count($temporaryPasses) >= 10) {
+                break;
+            }
+        }
+
+        return response()->json([
+            'students' => $students,
+            'visitors' => $visitors,
+            'temporary_passes' => $temporaryPasses,
         ]);
     }
 
@@ -426,6 +669,20 @@ class AdminController extends Controller
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    private function initialsForName(?string $name): string
+    {
+        $parts = array_values(array_filter(preg_split('/\s+/', trim((string) $name)) ?: []));
+
+        if ($parts === []) {
+            return '?';
+        }
+
+        $first = $parts[0];
+        $last = count($parts) > 1 ? $parts[count($parts) - 1] : '';
+
+        return strtoupper(substr($first, 0, 1).substr($last, 0, 1));
     }
 
     /**

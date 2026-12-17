@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Setting;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -32,7 +33,7 @@ class RegistrarStudentStoreTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_merge([
-            'student_number' => 'TST12345678',
+            'student_number' => 'MAR12345678',
             'first_name' => 'Juan',
             'middle_name' => 'Santos',
             'last_name' => 'Dela Cruz',
@@ -73,6 +74,25 @@ class RegistrarStudentStoreTest extends TestCase
         $this->assertSame(0, Student::count());
     }
 
+    public function test_student_number_must_start_with_mar(): void
+    {
+        Storage::fake('public');
+
+        $this->actingAs($this->registrar())
+            ->from('/registrar/students')
+            ->post('/registrar/students', $this->payload([
+                'form_context' => 'add',
+                'student_number' => 'ABC12345678',
+                'photo' => $this->fakePng(),
+            ]))
+            ->assertRedirect('/registrar/students')
+            ->assertSessionHasErrors([
+                'student_number' => 'Student Number must start with MAR followed by numbers (e.g., MAR87654320)',
+            ]);
+
+        $this->assertSame(0, Student::count());
+    }
+
     public function test_student_can_be_registered_with_a_required_photo(): void
     {
         Storage::fake('public');
@@ -84,7 +104,7 @@ class RegistrarStudentStoreTest extends TestCase
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
-        $student = Student::where('student_number', 'TST12345678')->sole();
+        $student = Student::where('student_number', 'MAR12345678')->sole();
 
         $this->assertSame('09171234567', $student->phone_number);
         $this->assertSame('REGISTRAR-TEST-TAG', $student->rfid_tag);
@@ -95,7 +115,7 @@ class RegistrarStudentStoreTest extends TestCase
     public function test_duplicate_student_number_check_endpoint_reports_existing_numbers(): void
     {
         Student::create([
-            'student_number' => 'TST12345678',
+            'student_number' => 'MAR12345678',
             'first_name' => 'Existing',
             'last_name' => 'Student',
             'course' => 'BSIT',
@@ -106,7 +126,7 @@ class RegistrarStudentStoreTest extends TestCase
         ]);
 
         $this->actingAs($this->registrar())
-            ->getJson(route('registrar.students.check-number', ['student_number' => 'tst12345678']))
+            ->getJson(route('registrar.students.check-number', ['student_number' => 'mar12345678']))
             ->assertOk()
             ->assertJson([
                 'exists' => true,
@@ -114,7 +134,7 @@ class RegistrarStudentStoreTest extends TestCase
             ]);
 
         $this->actingAs($this->registrar())
-            ->getJson(route('registrar.students.check-number', ['student_number' => 'TST87654321']))
+            ->getJson(route('registrar.students.check-number', ['student_number' => 'MAR87654321']))
             ->assertOk()
             ->assertJson([
                 'exists' => false,
@@ -137,7 +157,7 @@ class RegistrarStudentStoreTest extends TestCase
         $this->actingAs($registrar)
             ->from('/registrar/students')
             ->post('/registrar/students', $this->payload([
-                'student_number' => 'TST87654321',
+                'student_number' => 'MAR87654321',
                 'rfid_tag' => 'SECOND-PHOTO-TAG',
                 'photo' => $this->fakePng(),
             ]))
@@ -155,7 +175,7 @@ class RegistrarStudentStoreTest extends TestCase
         $registrar = $this->registrar();
 
         Student::create([
-            'student_number' => 'TST12345678',
+            'student_number' => 'MAR12345678',
             'first_name' => 'Existing',
             'last_name' => 'Student',
             'course' => 'BSIT',
@@ -215,7 +235,7 @@ class RegistrarStudentStoreTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('students', [
-            'student_number' => 'TST12345678',
+            'student_number' => 'MAR12345678',
             'course' => 'BSBA',
         ]);
     }
@@ -226,14 +246,14 @@ class RegistrarStudentStoreTest extends TestCase
 
         $this->actingAs($this->registrar())
             ->post('/registrar/students', $this->payload([
-                'student_number' => 'TST1234567890',
+                'student_number' => 'MAR1234567890',
                 'photo' => $this->fakePng(),
             ]))
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('students', [
-            'student_number' => 'TST1234567890',
+            'student_number' => 'MAR1234567890',
         ]);
     }
 
@@ -251,10 +271,10 @@ class RegistrarStudentStoreTest extends TestCase
             ]);
     }
 
-    public function test_student_records_can_be_filtered_by_the_semester_activator(): void
+    public function test_student_records_show_students_from_all_semesters(): void
     {
         Student::create([
-            'student_number' => 'TST11111111',
+            'student_number' => 'MAR11111111',
             'first_name' => 'First Semester',
             'last_name' => 'Student',
             'course' => 'BSIT',
@@ -265,7 +285,7 @@ class RegistrarStudentStoreTest extends TestCase
         ]);
 
         Student::create([
-            'student_number' => 'TST22222222',
+            'student_number' => 'MAR22222222',
             'first_name' => 'Second Semester',
             'last_name' => 'Student',
             'course' => 'BSIT',
@@ -275,17 +295,83 @@ class RegistrarStudentStoreTest extends TestCase
             'status' => 'Enrolled',
         ]);
 
-        $this->actingAs($this->registrar())
-            ->get(route('registrar.students', ['semester' => '1st Semester']))
-            ->assertOk()
-            ->assertSee('First Semester Student')
-            ->assertDontSee('Second Semester Student');
+        Setting::put('current_semester', '1st Semester');
 
         $this->actingAs($this->registrar())
-            ->get(route('registrar.students', ['semester' => '2nd Semester']))
+            ->get(route('registrar.students'))
             ->assertOk()
+            ->assertSee('First Semester Student')
             ->assertSee('Second Semester Student')
-            ->assertDontSee('First Semester Student');
+            ->assertDontSee('aria-label="Semester activator"', false);
+
+        Setting::put('current_semester', '2nd Semester');
+
+        $this->actingAs($this->registrar())
+            ->get(route('registrar.students'))
+            ->assertOk()
+            ->assertSee('First Semester Student')
+            ->assertSee('Second Semester Student');
+    }
+
+    public function test_current_semester_locks_forms_and_end_semester_keeps_rfid_tags(): void
+    {
+        $student = Student::create([
+            'student_number' => 'MAR33333333',
+            'first_name' => 'Tagged',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => 1,
+            'semester' => '1st Semester',
+            'section' => 'S1A1',
+            'rfid_tag' => 'KEEP-TAG',
+            'status' => 'Enrolled',
+        ]);
+
+        $registrar = $this->registrar();
+
+        Setting::put('current_semester', '2nd Semester');
+
+        $this->actingAs($registrar)
+            ->get(route('registrar.students'))
+            ->assertOk()
+            ->assertSee('End 2nd Semester')
+            ->assertSee('Yes, end 2nd Semester')
+            ->assertSee('const ACTIVE_SEMESTER = "2nd Semester";', false)
+            ->assertSee('id="add_semester" value="2nd Semester"', false)
+            ->assertSee('id="edit_semester" name="semester" value="2nd Semester"', false)
+            ->assertDontSee('id="add_semester_display"', false)
+            ->assertDontSee('id="edit_semester_display"', false)
+            ->assertDontSee('aria-label="Semester activator"', false);
+
+        Setting::put('current_semester', '1st Semester');
+
+        $this->actingAs($registrar)
+            ->get(route('registrar.students'))
+            ->assertOk()
+            ->assertSee('End 1st Semester')
+            ->assertSee('Yes, end 1st Semester');
+
+        $this->actingAs($registrar)
+            ->post(route('registrar.students.unenrollAll'))
+            ->assertRedirect(route('registrar.students'));
+
+        $this->assertSame('2nd Semester', Setting::value('current_semester'));
+
+        $this->actingAs($registrar)
+            ->get(route('registrar.students'))
+            ->assertOk()
+            ->assertSee('End 2nd Semester');
+
+        $this->actingAs($registrar)
+            ->post(route('registrar.students.unenrollAll'))
+            ->assertRedirect(route('registrar.students'));
+
+        $this->assertSame('1st Semester', Setting::value('current_semester'));
+
+        $student->refresh();
+
+        $this->assertSame('Unenrolled', $student->status);
+        $this->assertSame('KEEP-TAG', $student->rfid_tag);
     }
 
     public function test_student_section_options_follow_the_bsit_year_and_semester_chart(): void

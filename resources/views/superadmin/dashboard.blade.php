@@ -60,27 +60,27 @@
                 <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 shrink-0">
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Accounts</span>
-                        <div class="text-3xl font-extrabold text-ieti-green mt-1">{{ $stats['accounts'] }}</div>
+                        <div class="text-3xl font-extrabold text-ieti-green mt-1" data-live-region="sa-accounts-count">{{ $stats['accounts'] }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">All staff</span>
                     </div>
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Super Admins</span>
-                        <div class="text-3xl font-extrabold text-indigo-600 mt-1">{{ $stats['superadmins'] }}</div>
+                        <div class="text-3xl font-extrabold text-indigo-600 mt-1" data-live-region="sa-superadmins-count">{{ $stats['superadmins'] }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">Highest privilege</span>
                     </div>
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Students</span>
-                        <div class="text-3xl font-extrabold text-blue-600 mt-1">{{ $stats['students'] }}</div>
+                        <div class="text-3xl font-extrabold text-blue-600 mt-1" data-live-region="sa-students-count">{{ $stats['students'] }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">Enrolled & unenrolled</span>
                     </div>
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Entries Today</span>
-                        <div class="text-3xl font-extrabold text-emerald-700 mt-1">{{ $stats['entries_today'] }}</div>
+                        <div class="text-3xl font-extrabold text-emerald-700 mt-1" data-live-region="sa-entries-today">{{ $stats['entries_today'] }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">All scan statuses</span>
                     </div>
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Alerts Today</span>
-                        <div class="text-3xl font-extrabold text-red-600 mt-1">{{ $stats['alerts_today'] }}</div>
+                        <div class="text-3xl font-extrabold text-red-600 mt-1" data-live-region="sa-alerts-today">{{ $stats['alerts_today'] }}</div>
                         <span class="text-xs text-red-600 mt-1 font-medium">Denied / unknown / expired</span>
                     </div>
                 </div>
@@ -89,12 +89,22 @@
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <h2 class="text-lg font-bold text-gray-800">Granted Entries (Last 7 Days)</h2>
                         <p class="text-xs text-gray-500">System-wide gate activity.</p>
-                        <div class="relative h-64 mt-2"><canvas id="saEntriesChart"></canvas></div>
+                        <div class="relative h-64 mt-2">
+                            <canvas id="saEntriesChart"
+                                    data-live-chart="saEntriesChart"
+                                    data-chart-labels='@json($analyticsLabels)'
+                                    data-chart-data='@json($analyticsData)'></canvas>
+                        </div>
                     </div>
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100">
                         <h2 class="text-lg font-bold text-gray-800">Staff by Role</h2>
                         <p class="text-xs text-gray-500">Account distribution across the system.</p>
-                        <div class="relative h-64 mt-2"><canvas id="saRolesChart"></canvas></div>
+                        <div class="relative h-64 mt-2">
+                            <canvas id="saRolesChart"
+                                    data-live-chart="saRolesChart"
+                                    data-chart-labels='{{ json_encode(array_keys($roleBreakdown)) }}'
+                                    data-chart-data='{{ json_encode(array_values($roleBreakdown)) }}'></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -103,11 +113,11 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                         <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
                             <p class="text-[11px] font-semibold uppercase text-gray-500">Locked Accounts</p>
-                            <p class="mt-1 text-sm font-bold text-gray-800">{{ $stats['locked_accounts'] }}</p>
+                            <p class="mt-1 text-sm font-bold text-gray-800" data-live-region="sa-locked-accounts">{{ $stats['locked_accounts'] }}</p>
                         </div>
                         <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
                             <p class="text-[11px] font-semibold uppercase text-gray-500">Latest Backup</p>
-                            <p class="mt-1 text-sm font-bold text-gray-800">
+                            <p class="mt-1 text-sm font-bold text-gray-800" data-live-region="sa-latest-backup">
                                 {{ $backupFiles ? $backupFiles[0]['created_at']->diffForHumans() : 'Never' }}
                             </p>
                         </div>
@@ -128,7 +138,7 @@
                         </button>
                     </div>
 
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto" data-live-region="sa-accounts-table">
                         <table class="w-full text-left border-collapse">
                             <thead class="bg-gray-50">
                                 <tr class="border-b border-gray-100 text-xs text-gray-500 uppercase font-semibold">
@@ -218,7 +228,7 @@
                         @endif
                     </form>
 
-                    <div class="divide-y divide-gray-100 max-h-[32rem] overflow-y-auto pr-2 inner-scroll">
+                    <div class="divide-y divide-gray-100 max-h-[32rem] overflow-y-auto pr-2 inner-scroll" data-live-region="sa-activity-list">
                         @forelse($activities as $act)
                             <div class="py-3 flex justify-between items-center text-sm">
                                 <div class="flex items-center space-x-3">
@@ -238,7 +248,7 @@
                         @endforelse
                     </div>
 
-                    <div class="flex justify-center pt-3 border-t border-gray-100">
+                    <div class="flex justify-center pt-3 border-t border-gray-100" data-live-region="sa-activity-pagination">
                         {{ $activities->onEachSide(1)->links() }}
                     </div>
                 </div>
@@ -273,7 +283,7 @@
                         </button>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" data-live-region="sa-backup-stats">
                         <div class="rounded-xl border border-gray-100 bg-gray-50 p-3">
                             <p class="text-[11px] font-semibold uppercase text-gray-500">Last Backup</p>
                             <p class="mt-1 text-sm font-bold text-gray-800">{{ $backupFiles ? $backupFiles[0]['created_at']->diffForHumans() : 'Never' }}</p>
@@ -294,7 +304,7 @@
                     @endif
 
                     @if(count($backupFiles))
-                        <div class="overflow-x-auto">
+                        <div class="overflow-x-auto" data-live-region="sa-backups-table">
                             <table class="w-full text-left border-collapse">
                                 <thead class="bg-gray-50">
                                     <tr class="border-b border-gray-100 text-xs text-gray-500 uppercase font-semibold">
@@ -567,8 +577,10 @@
     const saRoleLabels = @json(array_keys($roleBreakdown));
     const saRoleData = @json(array_values($roleBreakdown));
 
+    window.__sevsCharts = window.__sevsCharts || {};
+
     if (document.getElementById('saEntriesChart')) {
-        new Chart(document.getElementById('saEntriesChart'), {
+        window.__sevsCharts.saEntriesChart = new Chart(document.getElementById('saEntriesChart'), {
             type: 'bar',
             data: {
                 labels: saEntriesLabels,
@@ -584,7 +596,7 @@
     }
 
     if (document.getElementById('saRolesChart')) {
-        new Chart(document.getElementById('saRolesChart'), {
+        window.__sevsCharts.saRolesChart = new Chart(document.getElementById('saRolesChart'), {
             type: 'doughnut',
             data: {
                 labels: saRoleLabels,
@@ -597,7 +609,7 @@
         });
     }
 </script>
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>

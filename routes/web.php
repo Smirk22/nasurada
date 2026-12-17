@@ -56,6 +56,7 @@ Route::middleware(['auth', 'role:Admin'])->group(function () {
 
     // Reports / exports
     Route::get('/admin/reports/summary/export', [AdminController::class, 'exportSummaryReport'])->name('admin.reports.summary.export');
+    Route::get('/admin/reports/entry-logs/search', [AdminController::class, 'entryLogSearch'])->name('admin.reports.entry-logs.search');
     Route::get('/admin/reports/entry-logs/export', [AdminController::class, 'exportEntryLogs'])->name('admin.reports.entry-logs.export');
 });
 
@@ -89,6 +90,7 @@ Route::middleware(['auth', 'role:SuperAdmin,Admin,Registrar'])->group(function (
     Route::get('/registrar/students', [RegistrarController::class, 'students'])->name('registrar.students');
     Route::get('/registrar/temporary-pass-logs', [EntryLogController::class, 'temporaryPassLogs'])->name('registrar.temporary-pass-logs');
     Route::get('/registrar/students/export', [RegistrarController::class, 'exportStudents'])->name('registrar.students.export');
+    Route::get('/registrar/students/search', [RegistrarController::class, 'exportStudentSearch'])->name('registrar.students.search');
     Route::get('/registrar/students/check-number', [RegistrarController::class, 'checkStudentNumber'])->name('registrar.students.check-number');
     Route::get('/registrar/reports/export', [RegistrarController::class, 'exportReports'])->name('registrar.reports.export');
     Route::post('/registrar/students', [RegistrarController::class, 'store'])->name('registrar.students.store');

@@ -62,6 +62,73 @@
             box-shadow: 0 0 0 3px rgba(34, 197, 94, .18);
             animation: live-pulse 1.6s ease-in-out infinite;
         }
+
+        .export-results-list {
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+            border-radius: .75rem;
+            background: #ffffff;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+        }
+        .export-results-list.hidden { display: none; }
+        .export-result-item {
+            display: flex;
+            width: 100%;
+            align-items: center;
+            gap: .75rem;
+            padding: .625rem .75rem;
+            text-align: left;
+            transition: background-color .15s ease;
+        }
+        .export-result-item + .export-result-item { border-top: 1px solid #f1f5f9; }
+        .export-result-item:hover { background: #f8fafc; }
+        .export-result-photo,
+        .export-result-avatar {
+            width: 44px;
+            height: 44px;
+            border-radius: 9999px;
+            flex-shrink: 0;
+        }
+        .export-result-photo { object-fit: cover; border: 1px solid #e2e8f0; }
+        .export-result-avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #ecfdf5;
+            color: #064e29;
+            font-size: .85rem;
+            font-weight: 700;
+        }
+        .export-result-info { min-width: 0; flex: 1; display: block; }
+        .export-result-name {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: .875rem;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .export-result-details {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: .75rem;
+            color: #64748b;
+        }
+        .export-result-select {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            border-radius: .375rem;
+            background: #064e29;
+            color: #ffffff;
+            padding: .375rem .75rem;
+            font-size: .75rem;
+            font-weight: 700;
+        }
         @keyframes live-pulse {
             0%, 100% { opacity: 1; transform: scale(1); }
             50% { opacity: .45; transform: scale(.85); }
@@ -146,7 +213,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                             </svg>
                             Not Timed Out
-                            <span class="inline-flex items-center justify-center rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">{{ $notTimedOutToday->count() }}</span>
+                            <span class="inline-flex items-center justify-center rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900" data-live-region="registrar-not-timed-out-count">{{ $notTimedOutToday->count() }}</span>
                         </button>
                         <button type="button" data-registrar-tab-link="archived"
                            class="registrar-tab-link inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">
@@ -154,7 +221,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"></path>
                             </svg>
                             Archived
-                            <span class="inline-flex items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">{{ $archivedCount }}</span>
+                            <span class="inline-flex items-center justify-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600" data-live-region="registrar-archived-count">{{ $archivedCount }}</span>
                         </button>
                         <a href="{{ route('registrar.students') }}"
                            class="inline-flex items-center gap-2 rounded-lg bg-ieti-green px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800 transition">
@@ -176,7 +243,7 @@
                     </div>
                 @endif
 
-                <section id="registrar-tab-overview" class="space-y-6">
+                <section id="registrar-tab-overview" class="space-y-6" data-live-region="registrar-overview">
                     <!-- Key Metrics -->
                     <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     <div class="page-card stat-card p-5">
@@ -420,7 +487,7 @@
                 </section>
                 </section>
 
-                <section id="registrar-tab-not-timed-out" class="hidden space-y-6">
+                <section id="registrar-tab-not-timed-out" class="hidden space-y-6" data-live-region="registrar-not-timed-out">
                     <div class="page-card p-6">
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
@@ -478,7 +545,7 @@
                     </div>
                 </section>
 
-                <section id="registrar-tab-archived" class="hidden space-y-6">
+                <section id="registrar-tab-archived" class="hidden space-y-6" data-live-region="registrar-archived">
                     <div class="page-card p-6">
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
@@ -575,21 +642,29 @@
                                 <h2 class="text-lg font-bold text-slate-900">Export Records</h2>
                                 <p class="text-xs text-slate-500 mt-0.5">Download student records for offline use.</p>
                             </div>
-                            <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                            <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700" data-live-region="export-records-total">
                                 {{ $totalStudents }} total record{{ $totalStudents === 1 ? '' : 's' }}
                             </span>
                         </div>
 
                         <div class="mt-6 rounded-xl border border-slate-200 bg-white p-4">
-                            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                                <div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3">
+                                <div class="md:col-span-2 xl:col-span-8">
                                     <label for="export_search" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
-                                        Name
+                                        Find Student
                                     </label>
-                                    <input type="text" id="export_search" placeholder="Search name or student #"
-                                           class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
+                                    <div class="relative mt-2">
+                                        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.25 5.25a7.5 7.5 0 0011.4 11.4z"></path>
+                                            </svg>
+                                        </span>
+                                        <input type="text" id="export_search" placeholder="Search student name or student #..."
+                                               autocomplete="off"
+                                               class="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
+                                    </div>
                                 </div>
-                                <div>
+                                <div class="xl:col-span-2">
                                     <label for="export_year" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
                                         Year Level
                                     </label>
@@ -601,18 +676,7 @@
                                         <option value="4">4th Year</option>
                                     </select>
                                 </div>
-                                <div>
-                                    <label for="export_semester" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
-                                        Semester
-                                    </label>
-                                    <select id="export_semester" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm focus:border-ieti-green focus:ring-ieti-green">
-                                        <option value="All Semesters">All Semesters</option>
-                                        @foreach($semesters as $semester)
-                                            <option value="{{ $semester }}">{{ $semester }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div>
+                                <div class="xl:col-span-2">
                                     <label for="export_section" class="block text-xs font-bold uppercase tracking-wide text-slate-500">
                                         Section
                                     </label>
@@ -623,6 +687,12 @@
                                         @endforeach
                                     </select>
                                 </div>
+                            </div>
+                            <div class="mt-3">
+                                <div class="text-xs text-slate-500" id="export_search_hint">
+                                    Type a name or student # to search the student records.
+                                </div>
+                                <div class="export-results-list mt-2 hidden" id="export_student_results"></div>
                             </div>
                             <p id="export_scope_note" class="mt-3 text-xs text-slate-500">Exports the full student list.</p>
                         </div>
@@ -662,7 +732,7 @@
                                 <h2 class="text-lg font-bold text-slate-900">Export Reports</h2>
                                 <p class="text-xs text-slate-500 mt-0.5">Download a summary report of enrollment, sections, and RFID/card status.</p>
                             </div>
-                            <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                            <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700" data-live-region="export-reports-total">
                                 {{ $totalStudents }} total record{{ $totalStudents === 1 ? '' : 's' }}
                             </span>
                         </div>
@@ -697,7 +767,7 @@
                     </div>
 
                     <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                        The Student Records export lists every student with full details. The Student Reports export is a summary of enrollment, students by year and section, and RFID/card status totals.
+                        The Student Records export lists every non-archived student with student number, full name, course, year level, semester, section, RFID tag, and status. The Student Reports export is a summary of enrollment, students by year and section, and RFID/card status totals.
                     </div>
                 </section>
             </main>
@@ -770,8 +840,9 @@
         setRegistrarSection(registrarSectionFromHash(), false);
 
         const exportSearchInput = document.getElementById('export_search');
+        const exportSearchHint = document.getElementById('export_search_hint');
+        const exportStudentResults = document.getElementById('export_student_results');
         const exportYearSelect = document.getElementById('export_year');
-        const exportSemesterSelect = document.getElementById('export_semester');
         const exportSectionSelect = document.getElementById('export_section');
         const downloadStudentRecords = document.getElementById('download_student_records');
         const downloadStudentReports = document.getElementById('download_student_reports');
@@ -781,10 +852,13 @@
         const reportScopeTitle = document.getElementById('report_scope_title');
         const reportScopeDetail = document.getElementById('report_scope_detail');
         const EXPORT_SECTIONS_BY_YEAR_SEMESTER = @json($sectionsByYearSemester ?? []);
+        const EXPORT_STUDENT_SEARCH_URL = @json(route('registrar.students.search'));
+        let selectedExportStudent = null;
+        let exportSearchTimer = null;
+        let exportSearchRequestId = 0;
 
         function exportSectionOptions() {
             const year = exportYearSelect?.value || 'All Years';
-            const semester = exportSemesterSelect?.value || 'All Semesters';
             const sections = new Set();
 
             Object.entries(EXPORT_SECTIONS_BY_YEAR_SEMESTER || {}).forEach(function ([yearKey, bySemester]) {
@@ -792,11 +866,7 @@
                     return;
                 }
 
-                Object.entries(bySemester || {}).forEach(function ([semesterKey, list]) {
-                    if (semester !== 'All Semesters' && semesterKey !== semester) {
-                        return;
-                    }
-
+                Object.values(bySemester || {}).forEach(function (list) {
                     (list || []).forEach(function (section) {
                         sections.add(section);
                     });
@@ -833,12 +903,15 @@
             const url = new URL(baseUrl, window.location.origin);
             const search = (exportSearchInput?.value || '').trim();
             const year = exportYearSelect?.value || 'All Years';
-            const semester = exportSemesterSelect?.value || 'All Semesters';
             const section = exportSectionSelect?.value || 'All Sections';
 
-            if (search !== '') url.searchParams.set('search', search);
+            if (selectedExportStudent) {
+                url.searchParams.set('student_number', selectedExportStudent.student_number);
+            } else if (search !== '') {
+                url.searchParams.set('search', search);
+            }
+
             if (year !== 'All Years') url.searchParams.set('year', year);
-            if (semester !== 'All Semesters') url.searchParams.set('semester', semester);
             if (section !== 'All Sections') url.searchParams.set('section', section);
 
             return url.pathname + url.search;
@@ -848,15 +921,160 @@
             const parts = [];
             const search = (exportSearchInput?.value || '').trim();
             const year = exportYearSelect?.value || 'All Years';
-            const semester = exportSemesterSelect?.value || 'All Semesters';
             const section = exportSectionSelect?.value || 'All Sections';
 
-            if (search !== '') parts.push('Name: '.concat(search));
+            if (selectedExportStudent) {
+                parts.push('Student: '.concat(selectedExportStudent.name, ' (', selectedExportStudent.student_number, ')'));
+            } else if (search !== '') {
+                parts.push('Name: '.concat(search));
+            }
+
             if (year !== 'All Years') parts.push('Year '.concat(year));
-            if (semester !== 'All Semesters') parts.push(semester);
             if (section !== 'All Sections') parts.push('Section '.concat(section));
 
             return parts;
+        }
+
+        function setExportSearchHint(message, type) {
+            if (!exportSearchHint) return;
+
+            exportSearchHint.textContent = message;
+            exportSearchHint.className = type === 'error'
+                ? 'text-xs text-red-600'
+                : (type === 'selected' ? 'text-xs font-semibold text-emerald-700' : 'text-xs text-slate-500');
+        }
+
+        function makeExportStudentResult(student) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'export-result-item';
+
+            if (student.photo_url) {
+                const photo = document.createElement('img');
+                photo.src = student.photo_url;
+                photo.alt = student.name || 'Student photo';
+                photo.className = 'export-result-photo';
+                item.appendChild(photo);
+            } else {
+                const avatar = document.createElement('span');
+                avatar.className = 'export-result-avatar';
+                avatar.textContent = student.initials || '?';
+                item.appendChild(avatar);
+            }
+
+            const info = document.createElement('span');
+            info.className = 'export-result-info';
+
+            const name = document.createElement('span');
+            name.className = 'export-result-name';
+            name.textContent = student.name || 'Unnamed student';
+
+            const details = document.createElement('span');
+            details.className = 'export-result-details';
+            details.textContent = [
+                student.student_number,
+                student.course,
+                student.year_level ? 'Year ' + student.year_level : null,
+                student.section,
+                student.status
+            ].filter(Boolean).join(' • ');
+
+            info.appendChild(name);
+            info.appendChild(details);
+            item.appendChild(info);
+
+            const selectBadge = document.createElement('span');
+            selectBadge.className = 'export-result-select';
+            selectBadge.textContent = 'Select';
+            item.appendChild(selectBadge);
+
+            item.addEventListener('click', function () {
+                selectExportStudent(student);
+            });
+
+            return item;
+        }
+
+        function selectExportStudent(student) {
+            selectedExportStudent = student;
+            exportSearchRequestId++;
+
+            if (exportSearchInput) {
+                exportSearchInput.value = student.name || '';
+            }
+
+            if (exportStudentResults) {
+                exportStudentResults.innerHTML = '';
+                exportStudentResults.classList.add('hidden');
+            }
+
+            setExportSearchHint(
+                'Selected ' + (student.name || 'student') + ' (' + (student.student_number || '') + '). Edit the search box to choose another student.',
+                'selected'
+            );
+
+            updateExportFilters();
+        }
+
+        function runExportStudentSearch() {
+            if (!exportStudentResults || !exportSearchInput) return;
+
+            const q = exportSearchInput.value.trim();
+            const year = exportYearSelect?.value || 'All Years';
+            const section = exportSectionSelect?.value || 'All Sections';
+
+            if (!q && year === 'All Years' && section === 'All Sections') {
+                exportStudentResults.innerHTML = '';
+                exportStudentResults.classList.add('hidden');
+                setExportSearchHint('Type a name or student # to search the student records.', 'normal');
+                return;
+            }
+
+            const requestId = ++exportSearchRequestId;
+            const params = new URLSearchParams({
+                q: q,
+                year: year,
+                section: section
+            });
+
+            fetch(EXPORT_STUDENT_SEARCH_URL + '?' + params.toString(), {
+                headers: { 'Accept': 'application/json' },
+                cache: 'no-store'
+            })
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('search failed');
+                    }
+
+                    return response.json();
+                })
+                .then(function (data) {
+                    if (requestId !== exportSearchRequestId) return;
+
+                    const students = data.students || [];
+                    exportStudentResults.innerHTML = '';
+
+                    if (!students.length) {
+                        exportStudentResults.classList.add('hidden');
+                        setExportSearchHint('No matching student record found in Student Records.', 'error');
+                        return;
+                    }
+
+                    setExportSearchHint('Click a student to select. Results are based on the Student Records list.', 'normal');
+
+                    students.forEach(function (student) {
+                        exportStudentResults.appendChild(makeExportStudentResult(student));
+                    });
+
+                    exportStudentResults.classList.remove('hidden');
+                })
+                .catch(function () {
+                    if (requestId !== exportSearchRequestId) return;
+
+                    exportStudentResults.innerHTML = '';
+                    exportStudentResults.classList.add('hidden');
+                    setExportSearchHint('Could not search student records right now. Try again.', 'error');
+                });
         }
 
         function updateExportFilters() {
@@ -893,46 +1111,33 @@
             }
         }
 
-        exportSearchInput?.addEventListener('input', updateExportFilters);
+        exportSearchInput?.addEventListener('input', function () {
+            if (selectedExportStudent && exportSearchInput.value.trim() !== (selectedExportStudent.name || '')) {
+                selectedExportStudent = null;
+            }
+
+            updateExportFilters();
+            clearTimeout(exportSearchTimer);
+            exportSearchTimer = setTimeout(runExportStudentSearch, 300);
+        });
+
         exportYearSelect?.addEventListener('change', function () {
             populateExportSectionOptions('All Sections');
+            selectedExportStudent = null;
             updateExportFilters();
+            runExportStudentSearch();
         });
-        exportSemesterSelect?.addEventListener('change', function () {
-            populateExportSectionOptions('All Sections');
+
+        exportSectionSelect?.addEventListener('change', function () {
+            selectedExportStudent = null;
             updateExportFilters();
+            runExportStudentSearch();
         });
-        exportSectionSelect?.addEventListener('change', updateExportFilters);
+
         populateExportSectionOptions('All Sections');
         updateExportFilters();
-
-        const entriesTodayCount = document.getElementById('entries-today-count');
-
-        async function refreshEntriesToday() {
-            if (document.hidden) return;
-
-            try {
-                const response = await fetch('{{ route('entry-logs.summary') }}', {
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                    cache: 'no-store'
-                });
-
-                if (!response.ok) return;
-
-                const data = await response.json();
-
-                if (entriesTodayCount && typeof data.total !== 'undefined') {
-                    entriesTodayCount.textContent = data.total;
-                }
-            } catch (error) {
-                // Ignore network hiccups; the next poll will retry.
-            }
-        }
-
-        refreshEntriesToday();
-        setInterval(refreshEntriesToday, 3000);
     </script>
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>

@@ -14,6 +14,84 @@
         .inner-scroll { scrollbar-width: thin; }
         .inner-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
         .inner-scroll::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 9999px; }
+
+        .export-results-list {
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+            border-radius: .75rem;
+            background: #ffffff;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+        }
+        .export-results-list.hidden { display: none; }
+        .export-result-item {
+            display: flex;
+            width: 100%;
+            align-items: center;
+            gap: .75rem;
+            padding: .625rem .75rem;
+            text-align: left;
+            transition: background-color .15s ease;
+        }
+        .export-result-item + .export-result-item { border-top: 1px solid #f1f5f9; }
+        .export-result-item:hover { background: #f8fafc; }
+        .export-result-group-label {
+            padding: .5rem .75rem .35rem;
+            background: #f8fafc;
+            border-top: 1px solid #f1f5f9;
+            font-size: .6875rem;
+            font-weight: 700;
+            letter-spacing: .04em;
+            text-transform: uppercase;
+            color: #64748b;
+        }
+        .export-result-group-label:first-child { border-top: 0; }
+        .export-result-photo,
+        .export-result-avatar {
+            width: 44px;
+            height: 44px;
+            border-radius: 9999px;
+            flex-shrink: 0;
+        }
+        .export-result-photo { object-fit: cover; border: 1px solid #e2e8f0; }
+        .export-result-avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #ecfdf5;
+            color: #064e29;
+            font-size: .85rem;
+            font-weight: 700;
+        }
+        .export-result-info { min-width: 0; flex: 1; display: block; }
+        .export-result-name {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: .875rem;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .export-result-details {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: .75rem;
+            color: #64748b;
+        }
+        .export-result-select {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            border-radius: .375rem;
+            background: #064e29;
+            color: #ffffff;
+            padding: .375rem .75rem;
+            font-size: .75rem;
+            font-weight: 700;
+        }
     </style>
 </head>
 <body class="bg-gray-100 font-sans">
@@ -50,31 +128,31 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 shrink-0">
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col justify-between">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Admins</span>
-                        <div class="text-3xl font-extrabold text-ieti-green mt-1">{{ $adminCount }}</div>
+                        <div class="text-3xl font-extrabold text-ieti-green mt-1" data-live-region="admin-count">{{ $adminCount }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">Staff accounts</span>
                     </div>
 
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col justify-between">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Registrars</span>
-                        <div class="text-3xl font-extrabold text-emerald-700 mt-1">{{ $registrarCount }}</div>
+                        <div class="text-3xl font-extrabold text-emerald-700 mt-1" data-live-region="registrar-count">{{ $registrarCount }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">Staff accounts</span>
                     </div>
 
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col justify-between">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Guards</span>
-                        <div class="text-3xl font-extrabold text-teal-700 mt-1">{{ $guardCount }}</div>
+                        <div class="text-3xl font-extrabold text-teal-700 mt-1" data-live-region="guard-count">{{ $guardCount }}</div>
                         <span class="text-xs text-gray-500 mt-1 font-medium">Security accounts</span>
                     </div>
 
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col justify-between">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Total Students</span>
-                        <div class="text-3xl font-extrabold text-blue-600 mt-1">{{ $totalStudents }}</div>
+                        <div class="text-3xl font-extrabold text-blue-600 mt-1" data-live-region="admin-total-students">{{ $totalStudents }}</div>
                         <span class="text-xs text-blue-600 mt-1 font-medium">Enrolled & Unenrolled</span>
                     </div>
 
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col justify-between">
                         <span class="text-xs font-semibold text-gray-500 uppercase">Invalid RFID Scans</span>
-                        <div class="text-3xl font-extrabold text-red-600 mt-1">{{ $invalidRfidScans }}</div>
+                        <div class="text-3xl font-extrabold text-red-600 mt-1" data-live-region="admin-invalid-rfid">{{ $invalidRfidScans }}</div>
                         <span class="text-xs text-red-600 mt-1 font-medium">Security Alerts Logged Today</span>
                     </div>
                 </div>
@@ -84,12 +162,22 @@
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col">
                         <h2 class="text-lg font-bold text-gray-800">Entries (Last 7 Days)</h2>
                         <p class="text-xs text-gray-500">Granted entries per day.</p>
-                        <div class="relative h-64 mt-2"><canvas id="entries7dChart"></canvas></div>
+                        <div class="relative h-64 mt-2">
+                            <canvas id="entries7dChart"
+                                    data-live-chart="entries7dChart"
+                                    data-chart-labels='@json($analyticsLabels)'
+                                    data-chart-data='@json($analyticsData)'></canvas>
+                        </div>
                     </div>
                     <div class="bg-white rounded-xl p-4 shadow border border-gray-100 flex flex-col">
                         <h2 class="text-lg font-bold text-gray-800">Today's Scan Status</h2>
                         <p class="text-xs text-gray-500">Breakdown of scans recorded today.</p>
-                        <div class="relative h-64 mt-2"><canvas id="todayStatusChart"></canvas></div>
+                        <div class="relative h-64 mt-2">
+                            <canvas id="todayStatusChart"
+                                    data-live-chart="todayStatusChart"
+                                    data-chart-labels='{{ json_encode(['Granted', 'Denied', 'Unknown', 'Expired']) }}'
+                                    data-chart-data='{{ json_encode([(int) $todayStatusCounts['granted'], (int) $todayStatusCounts['denied'], (int) $todayStatusCounts['unknown'], (int) $todayStatusCounts['expired']]) }}'></canvas>
+                        </div>
                     </div>
                 </div>
 
@@ -101,7 +189,10 @@
                             <p class="text-xs text-gray-500">Students in the records with and without a registered RFID.</p>
                         </div>
                         <div class="relative h-64 mt-2">
-                            <canvas id="studentRfidChart"></canvas>
+                            <canvas id="studentRfidChart"
+                                    data-live-chart="studentRfidChart"
+                                    data-chart-labels='{{ json_encode(['With Registered RFID', 'Without Registered RFID']) }}'
+                                    data-chart-data='{{ json_encode([(int) $studentsWithRfid, (int) $studentsWithoutRfid]) }}'></canvas>
                         </div>
                     </div>
 
@@ -111,7 +202,10 @@
                             <p class="text-xs text-gray-500">Valid versus invalid RFID scans recorded in the system.</p>
                         </div>
                         <div class="relative h-64 mt-2">
-                            <canvas id="rfidScanChart"></canvas>
+                            <canvas id="rfidScanChart"
+                                    data-live-chart="rfidScanChart"
+                                    data-chart-labels='{{ json_encode(['Valid Scans', 'Invalid Scans']) }}'
+                                    data-chart-data='{{ json_encode([(int) $validScans, (int) $invalidScans]) }}'></canvas>
                         </div>
                     </div>
                 </div>
@@ -126,47 +220,53 @@
                             <p class="text-xs text-gray-500 mt-1">Download entry logs as an Excel-compatible CSV (.csv) file. All filters are optional.</p>
                         </div>
                     </div>
-                    <form method="GET" action="{{ route('admin.reports.entry-logs.export') }}" class="flex flex-wrap items-end gap-3">
-                        <div class="w-full sm:w-56">
-                            <label for="entry_logs_name" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Name</label>
-                            <input type="text" name="name" id="entry_logs_name" value="{{ request('name') }}"
-                                   placeholder="Student or visitor name"
-                                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    <form method="GET" action="{{ route('admin.reports.entry-logs.export') }}" class="block">
+                        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3">
+                            <div class="md:col-span-2 xl:col-span-8">
+                                <label for="entry_logs_search" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Find Student / Visitor / Temporary Pass</label>
+                                <div class="relative">
+                                    <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.25 5.25a7.5 7.5 0 0011.4 11.4z"></path>
+                                        </svg>
+                                    </span>
+                                    <input type="text" name="search" id="entry_logs_search" value="{{ request('search') }}"
+                                           placeholder="Search student, visitor, or temporary pass holder..."
+                                           autocomplete="off"
+                                           class="w-full border border-gray-300 rounded-lg py-2 pl-9 pr-3 text-sm">
+                                </div>
+                                <input type="hidden" name="student_number" id="entry_logs_student_number" value="{{ request('student_number') }}">
+                                <input type="hidden" name="visitor_id" id="entry_logs_visitor_id" value="{{ request('visitor_id') }}">
+                                <input type="hidden" name="temporary_pass_key" id="entry_logs_temporary_pass_key" value="{{ request('temporary_pass_key') }}">
+                            </div>
+                            <div class="xl:col-span-2">
+                                <label for="entry_logs_year" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Year Level</label>
+                                <select name="year" id="entry_logs_year" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                    <option value="All Years" @selected((request('year') ?? 'All Years') === 'All Years')>All Years</option>
+                                    @foreach([1 => '1st Year', 2 => '2nd Year', 3 => '3rd Year', 4 => '4th Year'] as $value => $label)
+                                        <option value="{{ $value }}" @selected((string) request('year') === (string) $value)>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="xl:col-span-2">
+                                <label for="entry_logs_section" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Section</label>
+                                <select name="section" id="entry_logs_section" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                    <option value="All Sections" @selected((request('section') ?? 'All Sections') === 'All Sections')>All Sections</option>
+                                    @foreach($entryLogsSections as $section)
+                                        <option value="{{ $section }}" @selected(request('section') === $section)>{{ $section }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
                         </div>
-                        <div>
-                            <label for="entry_logs_year" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Year</label>
-                            <select name="year" id="entry_logs_year" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                                <option value="">All Years</option>
-                                @foreach([1, 2, 3, 4] as $year)
-                                    <option value="{{ $year }}" @selected((string) request('year') === (string) $year)>{{ $year }}</option>
-                                @endforeach
-                            </select>
+                        <div class="mt-3">
+                            <div class="text-xs text-gray-500" id="entry_logs_search_hint">
+                                Type a name, student #, or ID # to search students, visitors, and temporary passes.
+                            </div>
+                            <div class="export-results-list mt-2 hidden" id="entry_logs_student_results"></div>
                         </div>
-                        <div>
-                            <label for="entry_logs_semester" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Semester</label>
-                            <select name="semester" id="entry_logs_semester" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                                <option value="">All Semesters</option>
-                                <option value="1st Semester" @selected(request('semester') === '1st Semester')>1st Semester</option>
-                                <option value="2nd Semester" @selected(request('semester') === '2nd Semester')>2nd Semester</option>
-                            </select>
+                        <div class="mt-4">
+                            <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Entry Logs (CSV)</button>
                         </div>
-                        <div>
-                            <label for="entry_logs_type" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Type</label>
-                            <select name="type" id="entry_logs_type" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                                <option value="">All Types</option>
-                                <option value="student" @selected(request('type') === 'student')>Student</option>
-                                <option value="visitor" @selected(request('type') === 'visitor')>Visitor</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="entry_logs_from" class="block text-xs font-semibold text-gray-500 uppercase mb-1">From</label>
-                            <input type="date" name="from" id="entry_logs_from" value="{{ request('from') }}" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                        </div>
-                        <div>
-                            <label for="entry_logs_to" class="block text-xs font-semibold text-gray-500 uppercase mb-1">To</label>
-                            <input type="date" name="to" id="entry_logs_to" value="{{ request('to') }}" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
-                        </div>
-                        <button type="submit" class="px-4 py-2 bg-ieti-green text-white rounded-lg text-sm font-semibold hover:opacity-90">Export Entry Logs (CSV)</button>
                     </form>
                 </div>
 
@@ -188,7 +288,7 @@
                                 <h2 class="text-lg font-bold text-gray-800">Activity Monitor</h2>
                                 <p class="text-xs text-gray-500">Search and filter staff activity recorded across the dashboards.</p>
                             </div>
-                            <span class="text-xs font-semibold text-gray-400 bg-gray-100 px-2.5 py-1 rounded-full">
+                            <span class="text-xs font-semibold text-gray-400 bg-gray-100 px-2.5 py-1 rounded-full" data-live-region="admin-activity-total">
                                 {{ $activities->total() }} Total Logs
                             </span>
                         </div>
@@ -213,7 +313,7 @@
                             @endif
                         </form>
 
-                        <div class="divide-y divide-gray-100 max-h-[32rem] overflow-y-auto pr-2 inner-scroll">
+                        <div class="divide-y divide-gray-100 max-h-[32rem] overflow-y-auto pr-2 inner-scroll" data-live-region="admin-activity-list">
                             @forelse($activities as $act)
                                 <div class="py-3 flex justify-between items-center text-sm">
                                     <div class="flex items-center space-x-3">
@@ -233,7 +333,7 @@
                             @endforelse
                         </div>
 
-                        <div class="flex justify-center pt-3 border-t border-gray-100">
+                        <div class="flex justify-center pt-3 border-t border-gray-100" data-live-region="admin-activity-pagination">
                             {{ $activities->onEachSide(1)->links() }}
                         </div>
                     </div>
@@ -250,7 +350,7 @@
                             + Create Staff User
                         </button>
                     </div>
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto" data-live-region="admin-users-table">
                         <table class="w-full text-left border-collapse">
                             <thead class="bg-gray-50">
                                 <tr class="border-b border-gray-100 text-xs text-gray-500 uppercase font-semibold">
@@ -574,13 +674,258 @@
         window.addEventListener('hashchange', syncAdminTabFromHash);
         syncAdminTabFromHash();
 
+        // Export Entry Logs student picker (same behavior as Export Records)
+        const entryLogsSearchInput = document.getElementById('entry_logs_search');
+        const entryLogsSearchHint = document.getElementById('entry_logs_search_hint');
+        const entryLogsStudentResults = document.getElementById('entry_logs_student_results');
+        const entryLogsStudentNumberInput = document.getElementById('entry_logs_student_number');
+        const entryLogsVisitorIdInput = document.getElementById('entry_logs_visitor_id');
+        const entryLogsTemporaryPassKeyInput = document.getElementById('entry_logs_temporary_pass_key');
+        const entryLogsYearSelect = document.getElementById('entry_logs_year');
+        const entryLogsSectionSelect = document.getElementById('entry_logs_section');
+        const ENTRY_LOGS_SECTIONS_BY_YEAR_SEMESTER = @json($entryLogsSectionsByYearSemester ?? []);
+        const ENTRY_LOGS_SEARCH_URL = @json(route('admin.reports.entry-logs.search'));
+        let entryLogsSearchTimer = null;
+        let entryLogsSearchRequestId = 0;
+
+        function entryLogsSectionOptions() {
+            const year = entryLogsYearSelect?.value || 'All Years';
+            const sections = new Set();
+
+            Object.entries(ENTRY_LOGS_SECTIONS_BY_YEAR_SEMESTER || {}).forEach(function ([yearKey, bySemester]) {
+                if (year !== 'All Years' && String(yearKey) !== String(year)) {
+                    return;
+                }
+
+                Object.values(bySemester || {}).forEach(function (list) {
+                    (list || []).forEach(function (section) {
+                        sections.add(section);
+                    });
+                });
+            });
+
+            return Array.from(sections).sort();
+        }
+
+        function populateEntryLogsSectionOptions(selectedSection) {
+            if (!entryLogsSectionSelect) return;
+
+            const current = selectedSection || entryLogsSectionSelect.value;
+            const sections = entryLogsSectionOptions();
+
+            entryLogsSectionSelect.innerHTML = '';
+
+            const allOption = document.createElement('option');
+            allOption.value = 'All Sections';
+            allOption.textContent = 'All Sections';
+            entryLogsSectionSelect.appendChild(allOption);
+
+            sections.forEach(function (section) {
+                const option = document.createElement('option');
+                option.value = section;
+                option.textContent = section;
+                entryLogsSectionSelect.appendChild(option);
+            });
+
+            entryLogsSectionSelect.value = current && sections.includes(current) ? current : 'All Sections';
+        }
+
+        function setEntryLogsSearchHint(message, type) {
+            if (!entryLogsSearchHint) return;
+
+            entryLogsSearchHint.textContent = message;
+            entryLogsSearchHint.className = type === 'error'
+                ? 'text-xs text-red-600'
+                : (type === 'selected' ? 'text-xs font-semibold text-green-700' : 'text-xs text-gray-500');
+        }
+
+        function makeEntryLogsResult(resultItem) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'export-result-item';
+
+            if (resultItem.photo_url) {
+                const photo = document.createElement('img');
+                photo.src = resultItem.photo_url;
+                photo.alt = resultItem.name || 'Record photo';
+                photo.className = 'export-result-photo';
+                item.appendChild(photo);
+            } else {
+                const avatar = document.createElement('span');
+                avatar.className = 'export-result-avatar';
+                avatar.textContent = resultItem.initials || '?';
+                item.appendChild(avatar);
+            }
+
+            const info = document.createElement('span');
+            info.className = 'export-result-info';
+
+            const name = document.createElement('span');
+            name.className = 'export-result-name';
+            name.textContent = resultItem.name || 'Unnamed record';
+
+            const details = document.createElement('span');
+            details.className = 'export-result-details';
+            details.textContent = resultItem.details || '';
+
+            info.appendChild(name);
+            info.appendChild(details);
+            item.appendChild(info);
+
+            const selectBadge = document.createElement('span');
+            selectBadge.className = 'export-result-select';
+            selectBadge.textContent = 'Select';
+            item.appendChild(selectBadge);
+
+            item.addEventListener('click', function () {
+                selectEntryLogsResult(resultItem);
+            });
+
+            return item;
+        }
+
+        function clearEntryLogsSelectedIdentity() {
+            if (entryLogsStudentNumberInput) entryLogsStudentNumberInput.value = '';
+            if (entryLogsVisitorIdInput) entryLogsVisitorIdInput.value = '';
+            if (entryLogsTemporaryPassKeyInput) entryLogsTemporaryPassKeyInput.value = '';
+        }
+
+        function selectEntryLogsResult(resultItem) {
+            entryLogsSearchRequestId++;
+            clearEntryLogsSelectedIdentity();
+
+            if (resultItem.type === 'student' && entryLogsStudentNumberInput) {
+                entryLogsStudentNumberInput.value = resultItem.student_number || '';
+            } else if (resultItem.type === 'visitor' && entryLogsVisitorIdInput) {
+                entryLogsVisitorIdInput.value = resultItem.visitor_id || '';
+            } else if (resultItem.type === 'temporary_pass' && entryLogsTemporaryPassKeyInput) {
+                entryLogsTemporaryPassKeyInput.value = resultItem.temporary_pass_key || '';
+            }
+
+            if (entryLogsSearchInput) {
+                entryLogsSearchInput.value = resultItem.name || '';
+            }
+
+            if (entryLogsStudentResults) {
+                entryLogsStudentResults.innerHTML = '';
+                entryLogsStudentResults.classList.add('hidden');
+            }
+
+            const typeLabel = resultItem.type === 'visitor'
+                ? 'visitor'
+                : (resultItem.type === 'temporary_pass' ? 'temporary pass holder' : 'student');
+
+            setEntryLogsSearchHint(
+                'Selected ' + typeLabel + ': ' + (resultItem.name || '') + '. Export will include only matching entry logs. Edit the search box to choose another.',
+                'selected'
+            );
+        }
+
+        function runEntryLogsSearch() {
+            if (!entryLogsStudentResults || !entryLogsSearchInput) return;
+
+            const q = entryLogsSearchInput.value.trim();
+            const year = entryLogsYearSelect?.value || 'All Years';
+            const section = entryLogsSectionSelect?.value || 'All Sections';
+
+            if (!q && year === 'All Years' && section === 'All Sections') {
+                entryLogsStudentResults.innerHTML = '';
+                entryLogsStudentResults.classList.add('hidden');
+                setEntryLogsSearchHint('Type a name, student #, or ID # to search students, visitors, and temporary passes.', 'normal');
+                return;
+            }
+
+            const requestId = ++entryLogsSearchRequestId;
+            const params = new URLSearchParams({
+                q: q,
+                year: year,
+                section: section
+            });
+
+            fetch(ENTRY_LOGS_SEARCH_URL + '?' + params.toString(), {
+                headers: { 'Accept': 'application/json' },
+                cache: 'no-store'
+            })
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('search failed');
+                    }
+
+                    return response.json();
+                })
+                .then(function (data) {
+                    if (requestId !== entryLogsSearchRequestId) return;
+
+                    const groups = [
+                        { label: 'Students', items: data.students || [] },
+                        { label: 'Visitors', items: data.visitors || [] },
+                        { label: 'Student Temporary Passes', items: data.temporary_passes || [] }
+                    ];
+                    const total = groups.reduce(function (sum, group) { return sum + group.items.length; }, 0);
+
+                    entryLogsStudentResults.innerHTML = '';
+
+                    if (!total) {
+                        entryLogsStudentResults.classList.add('hidden');
+                        setEntryLogsSearchHint('No matching student, visitor, or temporary pass record found.', 'error');
+                        return;
+                    }
+
+                    setEntryLogsSearchHint('Click a result to select. Results are grouped by Students, Visitors, and Student Temporary Passes.', 'normal');
+
+                    groups.forEach(function (group) {
+                        if (!group.items.length) return;
+
+                        const groupLabel = document.createElement('div');
+                        groupLabel.className = 'export-result-group-label';
+                        groupLabel.textContent = group.label;
+                        entryLogsStudentResults.appendChild(groupLabel);
+
+                        group.items.forEach(function (resultItem) {
+                            entryLogsStudentResults.appendChild(makeEntryLogsResult(resultItem));
+                        });
+                    });
+
+                    entryLogsStudentResults.classList.remove('hidden');
+                })
+                .catch(function () {
+                    if (requestId !== entryLogsSearchRequestId) return;
+
+                    entryLogsStudentResults.innerHTML = '';
+                    entryLogsStudentResults.classList.add('hidden');
+                    setEntryLogsSearchHint('Could not search entry log records right now. Try again.', 'error');
+                });
+        }
+
+        entryLogsSearchInput?.addEventListener('input', function () {
+            clearEntryLogsSelectedIdentity();
+
+            clearTimeout(entryLogsSearchTimer);
+            entryLogsSearchTimer = setTimeout(runEntryLogsSearch, 300);
+        });
+
+        entryLogsYearSelect?.addEventListener('change', function () {
+            populateEntryLogsSectionOptions('All Sections');
+            clearEntryLogsSelectedIdentity();
+            runEntryLogsSearch();
+        });
+
+        entryLogsSectionSelect?.addEventListener('change', function () {
+            clearEntryLogsSelectedIdentity();
+            runEntryLogsSearch();
+        });
+
+        populateEntryLogsSectionOptions(@json(request('section') ?: 'All Sections'));
+
         // Reload if the browser restores this page from its back/forward cache
         window.addEventListener('pageshow', function (e) {
             if (e.persisted) { window.location.reload(); }
         });
 
         // RFID pie charts
-        new Chart(document.getElementById('studentRfidChart'), {
+        window.__sevsCharts = window.__sevsCharts || {};
+
+        window.__sevsCharts.studentRfidChart = new Chart(document.getElementById('studentRfidChart'), {
             type: 'pie',
             data: {
                 labels: ['With Registered RFID', 'Without Registered RFID'],
@@ -600,7 +945,7 @@
             }
         });
 
-        new Chart(document.getElementById('rfidScanChart'), {
+        window.__sevsCharts.rfidScanChart = new Chart(document.getElementById('rfidScanChart'), {
             type: 'pie',
             data: {
                 labels: ['Valid Scans', 'Invalid Scans'],
@@ -620,7 +965,7 @@
             }
         });
 
-        new Chart(document.getElementById('entries7dChart'), {
+        window.__sevsCharts.entries7dChart = new Chart(document.getElementById('entries7dChart'), {
             type: 'line',
             data: {
                 labels: @json($analyticsLabels),
@@ -641,7 +986,7 @@
             }
         });
 
-        new Chart(document.getElementById('todayStatusChart'), {
+        window.__sevsCharts.todayStatusChart = new Chart(document.getElementById('todayStatusChart'), {
             type: 'doughnut',
             data: {
                 labels: ['Granted', 'Denied', 'Unknown', 'Expired'],
@@ -660,7 +1005,7 @@
         });
     </script>
 
-    @include('partials.auto-refresh')
+    @include('partials.live-update')
     @include('partials.idle-logout')
 
 </body>
