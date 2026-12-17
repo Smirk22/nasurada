@@ -48,8 +48,7 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('sms.to', '+639171234567')
             ->assertJsonPath('sms.student_id', $student->id);
 
-        $this->assertStringContainsString('Ana Reyes', $response->json('sms.message'));
-        $this->assertMatchesRegularExpression('/scanned at \d{1,2}:\d{2}:\d{2} (AM|PM) on [A-Z][a-z]+ \d{1,2}, \d{4}\. Entry granted\./', $response->json('sms.message'));
+        $this->assertMatchesRegularExpression('/^IETI SEVS: Your child, Ana Reyes, entered the campus at \d{1,2}:\d{2}:\d{2} (AM|PM) on [A-Z][a-z]+ \d{1,2}, \d{4}\.$/', $response->json('sms.message'));
 
         $log = SentMessage::sole();
         $this->assertSame($log->id, $response->json('sms.log_id'));
@@ -110,7 +109,7 @@ class DeviceRfidScanTest extends TestCase
             ->assertJsonPath('sms.to', '+639171234567')
             ->assertJsonPath('sms.student_id', $student->id);
 
-        $this->assertStringContainsString('Exit recorded', $response->json('sms.message'));
+        $this->assertMatchesRegularExpression('/^IETI SEVS: Your child, Ana Reyes, exited the campus at \d{1,2}:\d{2}:\d{2} (AM|PM) on [A-Z][a-z]+ \d{1,2}, \d{4}\.$/', $response->json('sms.message'));
 
         $exitLog = SentMessage::where('event', SentMessage::EVENT_EXIT)->sole();
         $this->assertSame($exitLog->id, $response->json('sms.log_id'));

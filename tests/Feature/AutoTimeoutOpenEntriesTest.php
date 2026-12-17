@@ -68,7 +68,7 @@ class AutoTimeoutOpenEntriesTest extends TestCase
             $this->assertSame(SentMessage::EVENT_AUTO_TIMEOUT, $sms->event);
             $this->assertNull($sms->dispatched_at);
             $this->assertSame(
-                'Good pm, your child has not timed out so he was automatically timed out at closing hours.',
+                'IETI SEVS: Your child, Ana Reyes, did not time out and was automatically timed out at closing hours at 10:00:00 PM on December 17, 2026.',
                 $sms->message
             );
 
@@ -116,21 +116,21 @@ class AutoTimeoutOpenEntriesTest extends TestCase
         }
     }
 
-    public function test_auto_timeout_uses_good_am_greeting_before_noon(): void
+    public function test_auto_timeout_message_uses_the_configured_time_and_date(): void
     {
         try {
-            Carbon::setTestNow('2026-12-17 09:00:00');
+            Carbon::setTestNow('2026-12-18 08:00:00');
 
             $student = $this->student();
             $this->openLog($student);
 
             $this->artisan('entry-logs:auto-timeout', [
                 '--date' => '2026-12-17',
-                '--time' => '09:00:00',
+                '--time' => '21:30:05',
             ])->assertSuccessful();
 
             $this->assertSame(
-                'Good am, your child has not timed out so he was automatically timed out at closing hours.',
+                'IETI SEVS: Your child, Ana Reyes, did not time out and was automatically timed out at closing hours at 9:30:05 PM on December 17, 2026.',
                 SentMessage::sole()->message
             );
         } finally {
