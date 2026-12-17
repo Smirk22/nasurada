@@ -862,7 +862,8 @@ void processIncomingSms()
     }
 
     if (idx > 0) {
-      gsmCommand(String("AT+CMGD=") + String(idx), "OK", 1000);
+      const String deleteCommand = String("AT+CMGD=") + String(idx);
+      gsmCommand(deleteCommand.c_str(), "OK", 1000);
     }
 
     cursor = next;
