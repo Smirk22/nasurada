@@ -190,6 +190,7 @@ class RfidController extends Controller
     public function latest(): JsonResponse
     {
         $log = EntryLog::whereDate('date', today())
+            ->where('updated_at', '<=', now())
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->first();

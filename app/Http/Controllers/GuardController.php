@@ -35,6 +35,8 @@ class GuardController extends Controller
         // entry_logs table.
         $feedPerPage = 10;
         $feedPage = max(1, (int) $request->query('feed_page', 1));
+        $feedNow = now();
+
         $feedLogs = EntryLog::whereDate('date', $today)
             ->with(['student', 'visitor', 'studentTemporaryPass'])
             ->orderByDesc('updated_at')
@@ -44,10 +46,23 @@ class GuardController extends Controller
                 fn ($scan) => EntryLog::fromEphemeralScan($scan),
                 EntryLog::ephemeralScans()
             ))
-            ->sortByDesc(function ($item) {
-                $timestamp = $item->exists
-                    ? ($item->updated_at?->timestamp ?? 0)
-                    : ($item->ephemeral_updated_at_ts ?? 0);
+            ->sortByDesc(function ($item) use ($feedNow, $today) {
+                if ($item->exists) {
+                    $updatedAt = $item->updated_at;
+
+                    if ($updatedAt && $updatedAt->greaterThan($feedNow)) {
+                        $fallback = ($item->date ?: $today->toDateString()).' '.($item->time_in ?: '00:00:00');
+                        try {
+                            $timestamp = Carbon::parse($fallback, config('app.timezone'))->timestamp;
+                        } catch (\Throwable) {
+                            $timestamp = 0;
+                        }
+                    } else {
+                        $timestamp = $updatedAt?->timestamp ?? 0;
+                    }
+                } else {
+                    $timestamp = $item->ephemeral_updated_at_ts ?? 0;
+                }
 
                 // On a tie, prefer the ephemeral scan so the newest tap wins.
                 return $timestamp * 10 + ($item->exists ? 0 : 1);
@@ -159,6 +174,7 @@ class GuardController extends Controller
         $this->authorizeGuardAccess();
 
         $log = EntryLog::whereDate('date', today())
+            ->where('updated_at', '<=', now())
             ->with(['student', 'visitor', 'studentTemporaryPass'])
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
@@ -187,6 +203,7 @@ class GuardController extends Controller
         $isDenied = ! $isUnknown && ! $isExpired && $log->status === 'denied';
         $granted = ! $isUnknown && ! $isDenied && ! $isExpired;
         $isOut = $granted && $log->time_out !== null;
+        $eventTime = $isOut ? $log->time_out : $log->time_in;
         $isVisitor = ! is_null($visitor);
         $isStudentTemporaryPass = ! is_null($studentPass);
 
@@ -219,7 +236,7 @@ class GuardController extends Controller
                     : ($isExpired
                         ? (($isVisitor || $isStudentTemporaryPass) ? 'EXPIRED TEMPORARY PASS' : 'EXPIRED')
                         : ($isOut ? 'OUT' : 'IN')),
-                'time' => Carbon::parse($log->time_in)->format('h:i:s A'),
+                'time' => Carbon::parse($eventTime)->format('h:i:s A'),
                 'name' => $isUnknown ? 'Unregistered Tag' : $name,
                 'student_number' => $isUnknown ? ('UID: '.($log->card_uid ?? 'N/A')) : $number,
                 'initial' => $isUnknown ? '⚠️' : strtoupper(substr($name, 0, 1)),

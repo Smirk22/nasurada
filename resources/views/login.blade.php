@@ -227,7 +227,7 @@
 
             if (lockedEmail) {
                 lockoutModalAccount.hidden = false;
-                lockoutModalAccount.textContent = 'Locked account: ' + email;
+                lockoutModalAccount.textContent = 'Blocked login page for: ' + email;
             } else {
                 lockoutModalAccount.hidden = true;
             }
@@ -255,7 +255,7 @@
 
             if (lockedEmail) {
                 lockoutModalAccount.hidden = false;
-                lockoutModalAccount.textContent = 'Locked account: ' + email;
+                lockoutModalAccount.textContent = 'Blocked login page for: ' + email;
             } else {
                 lockoutModalAccount.hidden = true;
             }
