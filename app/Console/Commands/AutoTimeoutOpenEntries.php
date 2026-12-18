@@ -37,10 +37,11 @@ class AutoTimeoutOpenEntries extends Command
         $query->update(['time_out' => $time]);
 
         // Let the parent/guardian know the student was automatically timed out.
+        $autoTimeoutAt = \Carbon\Carbon::parse("{$date} {$time}");
         $smsQueued = 0;
 
         foreach ($logs as $log) {
-            if ($log->student && $gsmSms->queueAutoTimeoutNotification($log->student)) {
+            if ($log->student && $gsmSms->queueAutoTimeoutNotification($log->student, $autoTimeoutAt)) {
                 $smsQueued++;
             }
         }

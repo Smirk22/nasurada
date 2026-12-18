@@ -20,7 +20,7 @@ class GsmSmsService
         $now = now();
 
         $message = sprintf(
-            'Hi %s, your RFID was scanned at %s on %s. Entry granted.',
+            'IETI SEVS: Your child, %s, entered the campus at %s on %s.',
             $student->full_name,
             $now->format('g:i:s A'),
             $now->format('F j, Y')
@@ -40,7 +40,7 @@ class GsmSmsService
         $now = now();
 
         $message = sprintf(
-            'Hi %s, your RFID was scanned at %s on %s. Exit recorded.',
+            'IETI SEVS: Your child, %s, exited the campus at %s on %s.',
             $student->full_name,
             $now->format('g:i:s A'),
             $now->format('F j, Y')
@@ -53,11 +53,16 @@ class GsmSmsService
      * Queue a closing-hours notice when a student was still timed in and got
      * automatically timed out. It waits in the GSM outbox for the modem.
      */
-    public function queueAutoTimeoutNotification(Student $student): ?SentMessage
+    public function queueAutoTimeoutNotification(Student $student, ?\Carbon\CarbonInterface $at = null): ?SentMessage
     {
-        $greeting = now()->hour < 12 ? 'Good am' : 'Good pm';
+        $at ??= now();
 
-        $message = $greeting.', your child has not timed out so he was automatically timed out at closing hours.';
+        $message = sprintf(
+            'IETI SEVS: Your child, %s, did not time out and was automatically timed out at closing hours at %s on %s.',
+            $student->full_name,
+            $at->format('g:i:s A'),
+            $at->format('F j, Y')
+        );
 
         return $this->queueOutboxMessage($student, $message, SentMessage::EVENT_AUTO_TIMEOUT);
     }

@@ -43,7 +43,7 @@ Content-Type: application/json
     "student_id": 12,
     "phone": "+639171234567",
     "to": "+639171234567",
-    "message": "Hi Ana, your RFID was scanned at 8:15 AM on November 27, 2026. Entry granted."
+    "message": "IETI SEVS: Your child, Ana Reyes, entered the campus at 8:15:00 AM on November 27, 2026."
   }
 }
 ```
